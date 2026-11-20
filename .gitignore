@@ -30,3 +30,6 @@ src-tauri/target/
 *.njsproj
 *.sln
 *.sw?
+
+# Phase 3.9: in-repo verifier evidence
+.local/

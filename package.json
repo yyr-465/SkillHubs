@@ -19,7 +19,9 @@
     "worker:dev": "node node_modules/wrangler/bin/wrangler.js dev --config worker/wrangler.toml",
     "worker:deploy": "node node_modules/wrangler/bin/wrangler.js deploy --config worker/wrangler.toml",
     "preview": "vite preview",
-    "tauri:build:qa": "tauri build --config src-tauri/tauri.qa.conf.json --bundles nsis,msi"
+    "tauri:build:qa": "tauri build --config src-tauri/tauri.qa.conf.json --bundles nsis,msi",
+    "verify": "pwsh -NoProfile -File harness/verify.ps1 -Profile fast",
+    "verify:full": "pwsh -NoProfile -File harness/verify.ps1 -Profile full"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.2",
