@@ -1,5 +1,24 @@
 > 工作区说明：本仓库曾随开发环境迁移（2026-08-15），现于独立工作区维护；git 历史与远程 origin 连续、无分叉。本文档内路径均为相对/通用表述，不含本机盘符。
 
+# M2 — 工作流能力覆盖（2026-11-17）
+
+- M2.0 从正式发布的 `1ec5ea864760df34046b0b4b6c6487bf906d5510` 建立独立检出，首个工作流来自 M1 的本地盘点导入及证据定位。M1 的正式 Pages 构建和部署均采用该提交。[M1 发布运行](https://github.com/yyr-465/SkillHubs/actions/runs/43904737219)
+- M2 复用 V1 和 M1 的会话边界。名称、描述和声明兼容性的整词短语命中产生可追溯候选。同名安装保留各自身份，同哈希只提供 `SKILL.md` 的比较依据。来源状态和诊断分别展示。[M2 规格](docs/m2-workflow-coverage.md)
+- 人工判定按工作流步骤和能力分别记录。无论有无候选，都从待确认开始。用户可以手工核实覆盖；补充建议只来自已确认相关且已核实可用性的缺口。更换清单会开启新会话，真实数据和判定留在本机。
+- 后续匹配规则、界面和真实试用依序验收。用同一份合成 V1 和独立人工预期复核候选及交互。真实试用需核实短语漏匹配、声明兼容性的可读性和用户对扫描限制的理解。[独立预期](qa/m2/expected.md) · [实施任务](docs/m2-implementation.md)
+
+## M2.1 本地分析接口
+
+- `analyzeWorkflowCoverage({ manifest, workflow, includedOptionalStepIds })` 同步处理 M1 已验证的清单。M2.2 从盘点会话传入清单、`inventoryDeliveryWorkflow` 和已选的可选步骤 ID。`WorkflowCoverageInput`、`WorkflowCoverageResult` 及候选和证据类型保存在匹配器模块。[匹配器](src/lib/workflowCoverage.ts) · [内置定义](src/lib/inventoryWorkflow.ts)
+- 界面按步骤 ID 和能力 ID 查找工作流标签，按安装 ID 和来源 ID 回到盘点记录。分析结果只读引用当前快照的来源、诊断与定位。任一来源状态非 `scanned`、存在诊断或省略诊断数大于零，即标记扫描受限。即使来源标为 `scanned`，诊断也仍可独立触发提示。
+- 初始结果的 `review.status` 为 `pending`，`confirmedGaps` 为空。M2.2 在当前快照会话中按 `(stepId, requirementId)` 持有人工决定。冻结分析样例的 `reviewActions` 用于后续界面验收。[聚焦测试](tests/inventory-workflow.test.ts)
+
+## M2.2 盘点评审会话
+
+- 工作流选择、可选步骤和人工决定都归成功导入的 `snapshot.revision` 所有。无效导入和取消保留当前快照，同一文件成功重导也会创建新评审。清除、离页和页面隐藏沿用 M1 读取版本与会话清理。[盘点页](src/pages/Inventory/index.tsx)
+- 评审动作在本地校验当前能力行和安装身份。补充建议按工作流顺序从同时核实目标相关性和可用性的缺口派生。关闭可选步骤只删除该步骤的决定。分析和决定留在页面内存。[评审规则](src/lib/workflowReview.ts)
+- 候选和无命中行复用盘点的安装定位，返回时恢复原能力行的焦点。相同文件哈希、声明兼容性和命中字段原文供用户检查适用性。Edge 验收用冻结合成清单和独立的默认、翻译配置构建观察网络与存储。[接入规格](docs/m2-review-integration.md) · [Edge 验收](qa/m2/edge.mjs)
+
 # M1 — 本地 Skills 资产盘点（2026-11-16）
 
 - 产品方向从浏览 Skills 转向资产盘点与优化。M1 验收路径为扫描至少 200 份安装、导出版本化 JSON、在 Web 导入并查看带依据的重复候选。使用统计、能力缺口和自动管理操作留待后续；未观测到使用不能解释为从未使用。

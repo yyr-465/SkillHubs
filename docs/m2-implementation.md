@@ -1,0 +1,25 @@
+# M2 Implementation Tasks
+
+Use the [workflow specification](m2-workflow-coverage.md), [frozen analysis example](../qa/m2/analysis-example.json), and [independent expectations](../qa/m2/expected.md) as the acceptance reference. The lead owns rule changes and reconciliation. QA checks the same inputs and states independently. Keep the V1 import boundary and run the existing Node and Edge checks.
+
+## Sequence and completion conditions
+
+| Phase | Depends on | Owner and scope | Completion conditions |
+| --- | --- | --- | --- |
+| M2.1 Candidate rules | M2.0 specification and frozen synthetic inputs | Lead owns a pure local matcher, built-in workflow definition and result types. QA owns focused matcher tests using `node:test`. | The fixture and V1-valid counterexamples pass. Step/requirement order, ID order, field keys, exact evidence text, configured phrases, peer IDs, all locators and scope match the hand-check. All included rows are pending and the gap list is empty. The validated M1 input and existing M1 contract and Web tests still pass. |
+| M2.2 Evidence and review | M2.1 match output and same fixture | Web implements the flow in the existing inventory session. Lead integrates. QA runs the synthetic flow in the browser. | Every state in the example is reachable. Users can inspect field evidence, focus the right installation, return to the same review row, confirm manually from a no-hit row, and revise a gap. Optional steps, per-row isolation, invalid/valid replacement and clear/leave/refresh behave as specified. English and Chinese labels, keyboard and focus order, and wrapping pass at desktop and 390 px widths. Run type check, production Web build, inventory tests and existing Edge regressions. Starting with the page ready, import, analyze, open evidence, confirm and clear cause zero network requests and zero storage operations, including with translation configured. |
+| M2.3 Real task acceptance | M2.2 synthetic and browser sign-off | Lead and user review a real software delivery task that fits the workflow. Independent QA reviews the anonymized sign-off. | Before analysis, the user identifies the goal, applicable steps and needed abilities. They import their own V1 on their machine, verify at least one real candidate and its locator, compare any unreported abilities or unsuitable hits with their independent expectations, and test the relevance gate on any real gap they find. Record explicitly when no gap was found. The user can explain the scan limits and each confirmed gap or pending row. Any discrepancy that prevents the task is fixed and rerun against the fixture and the real case. Record only consented non-identifying observations and the sign-off. |
+
+## First M2.1 test
+
+1. Read [`inventory-v1.json`](../qa/m2/inventory-v1.json) and [`workflow.json`](../qa/m2/workflow.json). Assert that the production `validateInventoryManifest` accepts the inventory. Analyze with `includedOptionalStepIds` set to `[]`.
+2. Compare `workflowId`, `inventoryGeneratedAt`, `scope`, `steps[].included`, row order, and full candidate objects against `result` in [`analysis-example.json`](../qa/m2/analysis-example.json). Use the example with all present `review` records replaced by `{ "status": "pending" }` and `confirmedGaps` replaced by `[]` for this first test. The example's recorded choices are exercised in M2.2.
+3. Test the in-memory variants in the [hand-check](../qa/m2/expected.md#counterexamples). Keep synthetic results deterministic. Test that workflow step IDs and per-step requirement IDs are unique and every alias has at least one normalized token. Run `node --test tests/inventory-*.test.ts` under the project Node 22 runtime when implementing the matcher. Include the focused test in the existing inventory glob.
+
+## Decisions and trial questions
+
+- Start with editable product-owned phrases and whole-token matching. Evidence stays readable and a QA reviewer can reproduce each hit from the manifest. Phrases can miss paraphrases and metadata in other languages. Trial check whether users can recover enough missed matches through the manual path and where phrases need revision.
+- Include compatibility-only hits with a distinct label. The field can surface a relevant context or a prerequisite and needs manual interpretation. Trial check whether the label makes that distinction clear and whether these hits are worth reviewing.
+- Keep each installation traceable and each requirement separately confirmable. Trial check whether names, file hashes and multiple source locators help users identify which installation can serve the task.
+- Let a user confirm a relevant gap while scan limits remain visible after they have independently checked applicability and availability. Trial check whether users understand the difference between a lexical miss, an incomplete scan, and their own conclusion.
+- Use a single built-in workflow initially. Trial check whether the same sequence and optional steps fit another scoped Web delivery without requiring the user to reinterpret the labels.
