@@ -89,7 +89,7 @@
   "localSkills.error": "Failed to read: {error}",
   "localSkills.reset": "Back to sample catalog",
   "localSkills.hint": "Files are parsed entirely in your browser — nothing is uploaded.",
-  "localSkills.skipped": "{count} file(s) skipped (no valid front matter)",
+  "localSkills.skipped": "Skipped {count} entries that could not be read or parsed",
   "dashboard.title": "Dashboard",
   "dashboard.subtitle": "Overview of your installed AI skills",
   "dashboard.scanNow": "Scan Now",

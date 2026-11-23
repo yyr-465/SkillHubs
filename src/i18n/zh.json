@@ -89,7 +89,7 @@
   "localSkills.error": "读取失败：{error}",
   "localSkills.reset": "返回示例目录",
   "localSkills.hint": "文件完全在你的浏览器本地解析，不会上传任何内容。",
-  "localSkills.skipped": "跳过 {count} 个无法解析的文件",
+  "localSkills.skipped": "已跳过 {count} 个无法读取或解析的条目",
   "dashboard.title": "仪表盘",
   "dashboard.subtitle": "查看已安装的 AI Skill",
   "dashboard.scanNow": "立即扫描",

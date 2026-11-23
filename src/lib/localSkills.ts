@@ -1,6 +1,6 @@
 import type { Skill } from "@/store/skillStore";
-import { withSuggestedCategory } from "@/lib/categorize";
-import { localSkillId } from "@/lib/localSkillId";
+import { withSuggestedCategory } from "./categorize.ts";
+import { localSkillId } from "./localSkillId.ts";
 
 export interface LocalLoadResult {
   skills: Skill[];
@@ -87,15 +87,16 @@ async function walkDirectory(
   errors: string[],
 ): Promise<void> {
   for await (const [name, entry] of handle.entries()) {
-    if (entry.kind === "file" && name.toLowerCase() === "skill.md") {
-      try {
+    const path = `${relativePath}/${name}`;
+    try {
+      if (entry.kind === "file" && name.toLowerCase() === "skill.md") {
         const file = await (entry as FileSystemFileHandle).getFile();
-        picked.push({ path: `${relativePath}/${name}`, content: await file.text() });
-      } catch (e) {
-        errors.push(String(e));
+        picked.push({ path, content: await file.text() });
+      } else if (entry.kind === "directory") {
+        await walkDirectory(entry as FileSystemDirectoryHandle, path, picked, errors);
       }
-    } else if (entry.kind === "directory") {
-      await walkDirectory(entry as FileSystemDirectoryHandle, `${relativePath}/${name}`, picked, errors);
+    } catch {
+      errors.push(path + ": could not read entry");
     }
   }
 }
@@ -105,44 +106,47 @@ type PickerWindow = Window & {
 };
 
 async function pickWithDirectoryPicker(pick: () => Promise<FileSystemDirectoryHandle>): Promise<LocalLoadResult> {
-  const root = await pick();
+  let root: FileSystemDirectoryHandle;
+  try {
+    root = await pick();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return buildResult([], []);
+    throw error;
+  }
   const picked: PickedSkill[] = [];
   const errors: string[] = [];
   await walkDirectory(root, root.name, picked, errors);
   return buildResult(picked, errors);
 }
 
-function pickWithWebkitDirectory(): Promise<LocalLoadResult> {
-  return new Promise((resolve) => {
+async function pickWithWebkitDirectory(): Promise<LocalLoadResult> {
+  const files = await new Promise<File[]>((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
     input.setAttribute("webkitdirectory", "");
-    input.onchange = async () => {
-      const files = Array.from(input.files ?? []);
-      if (files.length === 0) {
-        resolve({ skills: [], contents: {}, errors: [] });
-        return;
-      }
-      const picked: PickedSkill[] = [];
-      const errors: string[] = [];
-      for (const file of files) {
-        const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-        const parts = rel.split("/");
-        const base = parts[parts.length - 1] ?? "";
-        if (base.toLowerCase() !== "skill.md") continue;
-        picked.push({ path: rel, content: await file.text() });
-      }
-      resolve(buildResult(picked, errors));
-    };
+    input.onchange = () => resolve(Array.from(input.files ?? []));
+    input.oncancel = () => resolve([]);
     input.click();
   });
+  const picked: PickedSkill[] = [];
+  const errors: string[] = [];
+  for (const file of files) {
+    if (file.name.toLowerCase() !== "skill.md") continue;
+    const path = file.webkitRelativePath || file.name;
+    try {
+      picked.push({ path, content: await file.text() });
+    } catch {
+      errors.push(path + ": could not read entry");
+    }
+  }
+  return buildResult(picked, errors);
 }
 
 export async function pickSkillDirectory(): Promise<LocalLoadResult> {
   const showPicker = (window as PickerWindow).showDirectoryPicker;
   if (typeof showPicker === "function") {
-    return pickWithDirectoryPicker(() => showPicker({ mode: "read" }));
+    return pickWithDirectoryPicker(() => showPicker.call(window, { mode: "read" }));
   }
   return pickWithWebkitDirectory();
 }

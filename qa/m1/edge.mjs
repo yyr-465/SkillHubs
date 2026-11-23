@@ -443,6 +443,37 @@ try {
     await until(() => inspect(() => document.body.innerText.includes("Load local Skill folder")), "manual directory control");
     await choose("Load local Skill folder", join(repo, "qa", "fixtures", "local-skill-folder"));
     await until(() => inspect(() => document.body.innerText.includes("Loaded 5 skills from your folder")), "manual folder result");
+    await inspect(() => {
+      const readText = File.prototype.text;
+      File.prototype.text = function () {
+        if (this.webkitRelativePath.endsWith("/api-review/SKILL.md")) {
+          return Promise.reject(new DOMException("Fixture file unavailable", "NotReadableError"));
+        }
+        return readText.call(this);
+      };
+    });
+    await choose("Load local Skill folder", join(repo, "qa", "fixtures", "local-skill-folder"));
+    await until(() => inspect(() => {
+      const text = document.body.innerText;
+      return text.includes("Loaded 4 skills from your folder") && text.includes("Skipped 2 entries");
+    }), "unreadable and malformed entries skipped, four skills retained");
+    await inspect(() => {
+      Object.defineProperty(window, "showDirectoryPicker", {
+        configurable: true,
+        value: () => Promise.reject(new DOMException("Cancelled", "AbortError")),
+      });
+    });
+    await clickButton("Load local Skill folder", true);
+    await until(() => inspect(() => {
+      const text = document.body.innerText;
+      return text.includes("Load local Skill folder") && !text.includes("Loaded 4 skills")
+        && !text.includes("Failed to read:") && text.includes("Back to sample catalog");
+    }), "cancel returns to the loaded folder without an error");
+    await inspect(() => { location.hash = "#/skills"; });
+    await search('input[placeholder^="Search skills"]', "");
+    await until(() => inspect(() => document.body.innerText.includes("Total 4 skills")), "cancel preserves the four imported skills");
+    await inspect(() => { location.hash = "#/"; });
+    await until(() => inspect(() => document.body.innerText.includes("Back to sample catalog")), "local catalog controls");
     await clickButton("Back to sample catalog", true);
     await inspect(() => { location.hash = "#/skills"; });
     await search('input[placeholder^="Search skills"]', "");
