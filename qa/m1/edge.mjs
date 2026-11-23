@@ -142,6 +142,12 @@ function instrumentPage() {
   }, true);
 }
 
+function selectLanguage(value) {
+  const select = document.querySelector("aside select");
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 const summaryCounts = () => [...document.querySelectorAll("#inventory-summary dd")].map((el) => Number(el.textContent));
 const installationCount = () => document.querySelectorAll("#inventory-installations [id^=installation-]").length;
 const allLinks = () => [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
@@ -408,19 +414,14 @@ try {
     await choose("Choose inventory file", manifestPath);
     await expectCounts([200, 198, 8]);
     if (!options.translation) {
-      const language = (value) => {
-        const select = document.querySelector("aside select");
-        select.value = value;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      };
       await viewport(390, 844);
-      await inspect(language, "zh");
+      await inspect(selectLanguage, "zh");
       await until(() => inspect(() => document.querySelector("#inventory-title").textContent === "本地 Skills 盘点"), "Chinese inventory");
       assert.deepEqual(await inspect(() => [...document.querySelectorAll("#inventory-summary dt")].map(({ textContent }) => textContent)),
         ["安装位置数", "不同文件内容数", "扫描来源数"]);
       await noHorizontalOverflow();
       await screenshot("inventory-chinese-narrow");
-      await inspect(language, "en");
+      await inspect(selectLanguage, "en");
       await viewport(1440, 1000);
     }
     await send("Page.reload");
@@ -441,22 +442,37 @@ try {
       location.hash = "#/";
     });
     await until(() => inspect(() => document.body.innerText.includes("Load local Skill folder")), "manual directory control");
-    await choose("Load local Skill folder", join(repo, "qa", "fixtures", "local-skill-folder"));
+    const localFolder = join(repo, "qa", "fixtures", "local-skill-folder");
+    await choose("Load local Skill folder", localFolder);
     await until(() => inspect(() => document.body.innerText.includes("Loaded 5 skills from your folder")), "manual folder result");
     await inspect(() => {
       const readText = File.prototype.text;
+      window.m1QA.folderReadFailures = 0;
       File.prototype.text = function () {
-        if (this.webkitRelativePath.endsWith("/api-review/SKILL.md")) {
+        const path = this.webkitRelativePath;
+        if (path.endsWith("/api-review/SKILL.md") || path.endsWith("/invalid/SKILL.md")) {
+          window.m1QA.folderReadFailures++;
           return Promise.reject(new DOMException("Fixture file unavailable", "NotReadableError"));
         }
         return readText.call(this);
       };
     });
-    await choose("Load local Skill folder", join(repo, "qa", "fixtures", "local-skill-folder"));
-    await until(() => inspect(() => {
-      const text = document.body.innerText;
-      return text.includes("Loaded 4 skills from your folder") && text.includes("Skipped 2 entries");
-    }), "unreadable and malformed entries skipped, four skills retained");
+    await choose("Load local Skill folder", localFolder);
+    await until(() => inspect(() => document.body.innerText.includes(
+      "Loaded 4 skills from your folder · Skipped 2 entries that could not be read or parsed",
+    )), "partial folder import in English");
+    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 2, "two failed file reads in English");
+
+    await inspect(selectLanguage, "zh");
+    await until(() => inspect(() => document.body.innerText.includes("加载本地 Skill 目录")), "Chinese folder control");
+    await choose("加载本地 Skill 目录", localFolder);
+    await until(() => inspect(() => document.body.innerText.includes(
+      "已从本地目录加载 4 个 Skill · 已跳过 2 个无法读取或解析的条目",
+    )), "partial folder import in Chinese");
+    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 4, "two more failed file reads in Chinese");
+
+    await inspect(selectLanguage, "en");
+    await until(() => inspect(() => document.body.innerText.includes("Load local Skill folder")), "English folder control");
     await inspect(() => {
       Object.defineProperty(window, "showDirectoryPicker", {
         configurable: true,
@@ -466,7 +482,8 @@ try {
     await clickButton("Load local Skill folder", true);
     await until(() => inspect(() => {
       const text = document.body.innerText;
-      return text.includes("Load local Skill folder") && !text.includes("Loaded 4 skills")
+      const load = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Load local Skill folder");
+      return load && !load.disabled && !text.includes("已从本地目录加载 4 个 Skill")
         && !text.includes("Failed to read:") && text.includes("Back to sample catalog");
     }), "cancel returns to the loaded folder without an error");
     await inspect(() => { location.hash = "#/skills"; });
@@ -478,6 +495,14 @@ try {
     await inspect(() => { location.hash = "#/skills"; });
     await search('input[placeholder^="Search skills"]', "");
     await until(() => inspect(() => document.body.innerText.includes("Total 8 skills")), "restored public catalog");
+    console.log(JSON.stringify({
+      partialFolderImport: {
+        englishFourLoadedTwoSkipped: "pass",
+        chineseFourLoadedTwoSkipped: "pass",
+        cancelPreservesFour: "pass",
+        restoreEightSamples: "pass",
+      },
+    }));
     console.log(JSON.stringify({ inventory: "pass", networkRequests: requests.length, storageOperations: 0, legacy: "pass" }));
   }
   await send("Browser.close").catch(() => undefined);
