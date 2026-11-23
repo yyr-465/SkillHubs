@@ -10,6 +10,8 @@
   "web.viewSource": "View on GitHub",
   "web.language": "Language",
   "web.theme": "Theme",
+  "web.showNavigation": "Show navigation",
+  "web.hideNavigation": "Hide navigation",
   "web.riskLevels": "Risk Levels",
   "web.readOnly": "The Web edition is read-only. Preview a Skill folder or import an inventory in your browser. Use the desktop app for dependency checks and Skill execution.",
   "web.safetyNote": "Safety Note",

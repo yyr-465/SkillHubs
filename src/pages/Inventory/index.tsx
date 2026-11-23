@@ -16,6 +16,7 @@ const button = "inline-flex min-w-0 items-center justify-center gap-2 rounded-lg
 const secondary = button + " border border-border bg-background hover:bg-accent";
 const field = "min-w-0 w-full rounded-md border border-border bg-background px-2 py-2 text-sm " + focus;
 const wrap = "[overflow-wrap:anywhere]";
+const hashValue = "block @sm:inline";
 
 export default function Inventory() {
   const { t } = useTranslation();
@@ -316,7 +317,7 @@ function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
                 >
                   <h3 className={"font-semibold " + wrap}><bdi>{installation.name}</bdi></h3>
                   <p className={muted + " whitespace-pre-wrap " + wrap}><bdi>{installation.description}</bdi></p>
-                  <p className={"text-xs text-muted-foreground " + wrap}>SHA-256 <code dir="ltr">{installation.skillMdSha256}</code></p>
+                  <p className={"text-xs text-muted-foreground " + wrap}>SHA-256 <code className={hashValue} dir="ltr">{installation.skillMdSha256}</code></p>
                   <InstallationLocations installation={installation} sourceLabel={sourceLabel} />
                 </li>
               ))}
@@ -349,14 +350,14 @@ function EvidenceGroup({
         <div className="mt-2 space-y-2">
           <p className={"text-sm " + wrap}>
             {kind === "identical"
-              ? <>SHA-256 <code dir="ltr">{shared}</code></>
+              ? <>SHA-256 <code className={hashValue} dir="ltr">{shared}</code></>
               : <><span className="font-medium">{t("inventory.normalizedDescription")}</span> <bdi>{shared}</bdi></>}
           </p>
           <ul className="space-y-2">
             {members.map((member) => (
               <li key={member.id} className="space-y-1 border-t border-border pt-2 text-sm">
                 <p className={"font-medium " + wrap}><bdi>{member.name}</bdi></p>
-                {kind === "descriptions" && <p className={"text-xs text-muted-foreground " + wrap}>SHA-256 <code dir="ltr">{member.skillMdSha256}</code></p>}
+                {kind === "descriptions" && <p className={"text-xs text-muted-foreground " + wrap}>SHA-256 <code className={hashValue} dir="ltr">{member.skillMdSha256}</code></p>}
                 <InstallationLocations installation={member} sourceLabel={sourceLabel} />
                 <button
                   type="button"
@@ -383,7 +384,7 @@ function InstallationLocations({ installation, sourceLabel }: { installation: In
       )}
       <ul className="space-y-1">
         {installation.locations.map(({ rootId, relativePath }) => (
-          <li key={rootId + "/" + relativePath} className="flex min-w-0 flex-wrap gap-x-2">
+          <li key={rootId + "/" + relativePath} className="flex min-w-0 flex-col gap-y-0.5 @sm:flex-row @sm:flex-wrap @sm:gap-x-2 @sm:gap-y-0">
             <span className="text-muted-foreground">{sourceLabel(rootId)}</span>
             <code className="min-w-0" dir="ltr"><bdi>{relativePath}</bdi></code>
           </li>

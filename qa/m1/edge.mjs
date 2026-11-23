@@ -241,29 +241,116 @@ try {
     assert.deepEqual(await inspect(summaryCounts), []);
     assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Choose inventory file");
   }
+  async function openInventoryFromDashboard() {
+    await until(async () => (await inspect(allLinks)).includes("#/inventory"), "dashboard inventory entry");
+    await inspect(() => document.querySelector('a[href="#/inventory"]').click());
+    await until(() => inspect(() => document.querySelector("#inventory-title")?.textContent), "inventory re-entry");
+  }
+  async function expectNarrowNavigation(label, expanded) {
+    assert.deepEqual(await inspect(() => {
+      const toggle = document.querySelector('aside button[aria-controls]');
+      const panel = document.getElementById(toggle.getAttribute("aria-controls"));
+      const sidebar = toggle.closest("aside").getBoundingClientRect();
+      const main = document.querySelector("main").getBoundingClientRect();
+      const { clientWidth, scrollWidth } = document.documentElement;
+      return {
+        label: toggle.textContent.trim(),
+        expanded: toggle.getAttribute("aria-expanded"),
+        panelVisible: panel.getClientRects().length > 0,
+        fullWidth: main.left === 0 && main.right === clientWidth,
+        inFlow: sidebar.bottom <= main.top,
+        pageFits: scrollWidth <= clientWidth,
+      };
+    }), { label, expanded: String(expanded), panelVisible: expanded, fullWidth: true, inFlow: true, pageFits: true });
+  }
+  async function expectWrappedInventoryValues(path, hash) {
+    assert.deepEqual(await inspect((path, hash) => {
+      return ["#inventory-evidence details", "#inventory-installations [id^=installation-]"].flatMap((cards) =>
+        [path, hash].map((value) => {
+          const code = [...document.querySelectorAll(`${cards} code`)].find((element) => element.textContent === value);
+          if (!code) return false;
+          const bounds = code.closest(cards).getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          const lines = [...range.getClientRects()];
+          return new Set(lines.map(({ top }) => top)).size > 1 &&
+            lines.every(({ left, right }) => left >= bounds.left && right <= bounds.right);
+        }));
+    }, path, hash), [true, true, true, true], "full path and hash wrap inside evidence and installation cards");
+  }
 
   await viewport(1440, 1000);
   await send("Page.navigate", { url: origin + pagesBase + "#/inventory" });
   await until(() => inspect(() => document.querySelector("#inventory-title")?.textContent), "empty inventory");
   assert.deepEqual(await inspect(summaryCounts), []);
+  assert.deepEqual(await inspect(() => {
+    const sidebar = document.querySelector("aside");
+    const panel = sidebar.querySelector("nav");
+    return {
+      toggleVisible: sidebar.querySelector("button[aria-controls]").getClientRects().length > 0,
+      panelVisible: panel.getClientRects().length > 0,
+      sidebarPosition: getComputedStyle(sidebar).position,
+      sidebarWidth: sidebar.offsetWidth,
+      contentLeft: document.querySelector("main").getBoundingClientRect().left,
+    };
+  }), { toggleVisible: false, panelVisible: true, sidebarPosition: "fixed", sidebarWidth: 224, contentLeft: 224 });
+  await inspect(() => document.querySelector('aside a[href="#/"]').focus());
+  await press("Enter", "Enter", 13);
+  await openInventoryFromDashboard();
   await screenshot("empty-desktop");
-  await choose("Choose inventory file", exampleFile);
+  const longPath = "版本说明/" + "inventory".repeat(22) + "/SKILL.md";
+  const responsiveExample = structuredClone(example);
+  responsiveExample.installations[2].locations[0].relativePath = longPath;
+  const responsiveFile = join(scratch.directory, "responsive-inventory.json");
+  writeFileSync(responsiveFile, JSON.stringify(responsiveExample));
+  await choose("Choose inventory file", responsiveFile);
   await expectCounts([3, 2, 2]);
   await noHorizontalOverflow();
   await screenshot("synthetic-desktop");
   await viewport(390, 844);
+  await expectNarrowNavigation("Show navigation", false);
+  await clickButton("Show navigation", true);
+  await expectNarrowNavigation("Hide navigation", true);
+  await press("Tab", "Tab", 9);
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Dashboard");
+  await press("Escape", "Escape", 27);
+  await expectNarrowNavigation("Show navigation", false);
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Show navigation");
+  await press("Tab", "Tab", 9);
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Choose inventory file");
+
+  await clickButton("Show navigation");
+  await inspect(selectLanguage, "zh");
+  await until(() => inspect(() => document.querySelector("#inventory-title").textContent === "本地 Skills 盘点"), "Chinese inventory");
+  await expectNarrowNavigation("收起导航", true);
+  await clickButton("收起导航", true);
+  await expectNarrowNavigation("展开导航", false);
+  await clickButton("展开导航", true);
+  await inspect(selectLanguage, "en");
+  await expectNarrowNavigation("Hide navigation", true);
+  await clickButton("Hide navigation");
+
   await inspect(() => {
     document.querySelectorAll("#inventory-evidence details").forEach((detail) => { detail.open = true; });
     document.querySelector("#inventory-evidence").scrollIntoView();
   });
-  await until(() => inspect(() => !!document.querySelector("#inventory-evidence details button")), "synthetic evidence");
+  await until(() => inspect(() => [...document.querySelectorAll("#inventory-evidence details")].every(
+    (detail) => detail.querySelector("button"))), "synthetic evidence");
   await noHorizontalOverflow();
+  await expectWrappedInventoryValues(longPath, example.installations[0].skillMdSha256);
   await screenshot("synthetic-narrow");
-  await viewport(1440, 1000);
   await clear();
+  await clickButton("Show navigation", true);
+  await press("Tab", "Tab", 9);
+  await press("Enter", "Enter", 13);
+  await until(() => inspect(() => location.hash === "#/"), "mobile dashboard navigation");
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Show navigation");
+  await openInventoryFromDashboard();
+  await expectNarrowNavigation("Show navigation", false);
+  await viewport(1440, 1000);
 
   if (options.synthetic) {
-    console.log(JSON.stringify({ edge: browser.product, synthetic: "pass" }));
+    console.log(JSON.stringify({ edge: browser.product, synthetic: "pass", responsiveNavigation: "pass" }));
   } else {
     const requestStart = events.length;
     await inspect(() => { window.m1QA.writes.length = 0; });
@@ -407,21 +494,23 @@ try {
     await choose("Choose inventory file", manifestPath);
     await expectCounts([200, 198, 8]);
     await inspect(() => { location.hash = "#/"; });
-    await until(async () => (await inspect(allLinks)).includes("#/inventory"), "dashboard inventory entry");
-    await inspect(() => document.querySelector('a[href="#/inventory"]').click());
-    await until(() => inspect(() => document.querySelector("#inventory-title")?.textContent), "inventory re-entry");
+    await openInventoryFromDashboard();
     assert.deepEqual(await inspect(summaryCounts), []);
     await choose("Choose inventory file", manifestPath);
     await expectCounts([200, 198, 8]);
     if (!options.translation) {
       await viewport(390, 844);
+      await clickButton("Show navigation", true);
       await inspect(selectLanguage, "zh");
       await until(() => inspect(() => document.querySelector("#inventory-title").textContent === "本地 Skills 盘点"), "Chinese inventory");
       assert.deepEqual(await inspect(() => [...document.querySelectorAll("#inventory-summary dt")].map(({ textContent }) => textContent)),
         ["安装位置数", "不同文件内容数", "扫描来源数"]);
+      await clickButton("收起导航", true);
       await noHorizontalOverflow();
       await screenshot("inventory-chinese-narrow");
+      await clickButton("展开导航", true);
       await inspect(selectLanguage, "en");
+      await clickButton("Hide navigation", true);
       await viewport(1440, 1000);
     }
     await send("Page.reload");

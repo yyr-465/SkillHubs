@@ -10,6 +10,8 @@
   "web.viewSource": "查看 GitHub 仓库",
   "web.language": "语言",
   "web.theme": "主题",
+  "web.showNavigation": "展开导航",
+  "web.hideNavigation": "收起导航",
   "web.riskLevels": "风险等级",
   "web.readOnly": "网页版只读。你可以在浏览器内预览 Skill 目录或导入盘点清单。依赖检查与 Skill 执行由桌面端提供。",
   "web.safetyNote": "安全说明",
