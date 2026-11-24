@@ -338,6 +338,47 @@ try {
     (detail) => detail.querySelector("button"))), "synthetic evidence");
   await noHorizontalOverflow();
   await expectWrappedInventoryValues(longPath, example.installations[0].skillMdSha256);
+  // Observe the clipboard API boundary without changing the host clipboard.
+  await inspect(() => {
+    window.m1QA.copied = [];
+    window.m1QA.rejectCopy = false;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          if (window.m1QA.rejectCopy) throw new DOMException("Fixture denied clipboard access", "NotAllowedError");
+          window.m1QA.copied.push(text);
+        },
+      },
+    });
+  });
+  await clickButton("Copy location", true);
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === "Copied"), "copy success feedback");
+  assert.deepEqual(await inspect(() => window.m1QA.copied), [
+    `group/release-notes/SKILL.md\t${example.roots[0].id}\nrelease-notes/SKILL.md\t${example.roots[1].id}`,
+  ], "copies all locations for one installation");
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === ""), "copy feedback clears");
+
+  await clickButton("Show navigation");
+  await inspect(selectLanguage, "zh");
+  await clickButton("收起导航");
+  await inspect(() => {
+    window.m1QA.rejectCopy = true;
+    const buttons = [...document.querySelectorAll("#inventory-evidence details:last-of-type button")];
+    buttons.filter((button) => button.textContent.trim() === "复制定位信息").at(-1).focus();
+  });
+  await press("Enter", "Enter", 13);
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === "复制失败，请重试。"), "copy failure feedback");
+  assert.equal(await inspect(() => window.m1QA.copied.length), 1);
+  await inspect(() => { window.m1QA.rejectCopy = false; });
+  await press("Enter", "Enter", 13);
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === "已复制"), "copy retry feedback");
+  assert.equal(await inspect(() => window.m1QA.copied.at(-1)), `${longPath}\t${example.roots[1].id}`);
+  await noHorizontalOverflow();
+  await inspect(() => { delete navigator.clipboard; });
+  await clickButton("展开导航");
+  await inspect(selectLanguage, "en");
+  await clickButton("Hide navigation");
   await screenshot("synthetic-narrow");
   await clear();
   await clickButton("Show navigation", true);
@@ -350,7 +391,7 @@ try {
   await viewport(1440, 1000);
 
   if (options.synthetic) {
-    console.log(JSON.stringify({ edge: browser.product, synthetic: "pass", responsiveNavigation: "pass" }));
+    console.log(JSON.stringify({ edge: browser.product, synthetic: "pass", responsiveNavigation: "pass", copyLocation: "pass" }));
   } else {
     const requestStart = events.length;
     await inspect(() => { window.m1QA.writes.length = 0; });

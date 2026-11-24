@@ -359,19 +359,62 @@ function EvidenceGroup({
                 <p className={"font-medium " + wrap}><bdi>{member.name}</bdi></p>
                 {kind === "descriptions" && <p className={"text-xs text-muted-foreground " + wrap}>SHA-256 <code className={hashValue} dir="ltr">{member.skillMdSha256}</code></p>}
                 <InstallationLocations installation={member} sourceLabel={sourceLabel} />
-                <button
-                  type="button"
-                  className={"rounded text-left text-sm font-medium underline underline-offset-4 " + focus}
-                  onClick={() => showInstallation(member.id)}
-                >
-                  {t("inventory.viewInstallation")}
-                </button>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <button
+                    type="button"
+                    className={"rounded text-left text-sm font-medium underline underline-offset-4 " + focus}
+                    onClick={() => showInstallation(member.id)}
+                  >
+                    {t("inventory.viewInstallation")}
+                  </button>
+                  <CopyLocationButton locations={member.locations} />
+                </div>
               </li>
             ))}
           </ul>
         </div>
       )}
     </details>
+  );
+}
+
+function CopyLocationButton({ locations }: { locations: InventoryInstallation["locations"] }) {
+  const { t } = useTranslation();
+  const [status, setStatus] = useState<"copying" | "copied" | "failed" | null>(null);
+
+  useEffect(() => {
+    if (status !== "copied") return;
+    const timeout = window.setTimeout(() => setStatus(null), 2_000);
+    return () => window.clearTimeout(timeout);
+  }, [status]);
+
+  async function copyLocation() {
+    if (status === "copying") return;
+    const text = locations.map(({ rootId, relativePath }) => `${relativePath}\t${rootId}`).join("\n");
+    setStatus("copying");
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("copied");
+    } catch {
+      setStatus("failed");
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className={"rounded text-left text-sm font-medium underline underline-offset-4 " + focus}
+        aria-disabled={status === "copying"}
+        onClick={() => void copyLocation()}
+      >
+        {t("inventory.copyLocation")}
+      </button>
+      <span role="status" className="text-xs text-muted-foreground">
+        {status === "copied" && t("inventory.locationCopied")}
+        {status === "failed" && t("inventory.copyLocationFailed")}
+      </span>
+    </>
   );
 }
 
