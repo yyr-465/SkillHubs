@@ -28,6 +28,7 @@ const profile = join(scratch.directory, "edge-profile");
 let edge;
 let server;
 let socket;
+let closeBrowser;
 
 async function until(check, label, timeout = 7_000) {
   const stop = performance.now() + timeout;
@@ -169,6 +170,7 @@ try {
   edge.on("error", (error) => { browserLog += error.message + "\n"; });
   edge.stderr.on("data", (data) => { browserLog += data.toString(); });
   const { send, inspect, events } = await connect();
+  closeBrowser = () => send("Browser.close");
   await send("Page.enable", { enableFileChooserOpenedEvent: true });
   await send("Page.bringToFront");
   await send("DOM.enable");
@@ -635,16 +637,24 @@ try {
     }));
     console.log(JSON.stringify({ inventory: "pass", networkRequests: requests.length, storageOperations: 0, legacy: "pass" }));
   }
-  await send("Browser.close").catch(() => undefined);
 } catch (error) {
   console.error(browserLog.split(/\r?\n/u).filter(Boolean).slice(0, 4).join("\n"));
-  throw error;
+  console.error(error);
+  process.exitCode = 1;
 } finally {
-  socket?.close();
-  if (edge && edge.exitCode === null) {
-    edge.kill();
-    await until(() => edge.exitCode !== null || edge.signalCode !== null, "Edge shutdown", 3_000).catch(() => undefined);
+  try {
+    if (socket?.readyState === WebSocket.OPEN) await closeBrowser?.().catch(() => undefined);
+    socket?.close();
+    if (edge?.pid) {
+      const edgeExited = () => edge.exitCode !== null || edge.signalCode !== null;
+      // Browser.close can acknowledge the command before Windows releases the profile.
+      await until(edgeExited, "Edge shutdown", 3_000).catch(() => {
+        if (!edgeExited()) edge.kill();
+      });
+      await until(edgeExited, "Edge termination", 3_000);
+    }
+  } finally {
+    await server?.close();
   }
-  await server?.close();
-  removeFixture(scratch);
+  await removeFixture(scratch, { maxRetries: 8, retryDelay: 250 });
 }
