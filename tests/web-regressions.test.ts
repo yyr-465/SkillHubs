@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { syncDocumentLanguage } from "../src/i18n/syncDocumentLanguage.ts";
 import { localSkillId } from "../src/lib/localSkillId.ts";
-import { pickSkillDirectory } from "../src/lib/localSkills.ts";
+import { isSameLocalFolder, pickSkillDirectory, reconcileLocalSkills } from "../src/lib/localSkills.ts";
 
 const root = { lang: "en" };
 Object.defineProperty(globalThis, "document", {
@@ -34,7 +34,6 @@ function setBrowserGlobal(t: TestContext, name: "window" | "document", value: ob
 
 const validSkill = "---\nname: Useful\ndescription: Imported from a folder\n---\n# Read me";
 const unreadable = () => { throw new DOMException("Access denied", "NotAllowedError"); };
-const emptyResult = { skills: [], contents: {}, errors: [] };
 
 test("native picker keeps readable Skills when a file and a subfolder cannot be read", async (t) => {
   const browser = {
@@ -46,7 +45,7 @@ test("native picker keeps readable Skills when a file and a subfolder cannot be 
           yield ["SKILL.md", { kind: "file", getFile: unreadable }];
           yield ["private", { kind: "directory", entries: unreadable }];
           yield ["valid", { kind: "directory", entries: () => [
-            ["skill.MD", { kind: "file", getFile: () => ({ text: () => validSkill }) }],
+            ["skill.MD", { kind: "file", getFile: () => new Blob([validSkill]) }],
           ] }];
         },
       };
@@ -54,9 +53,14 @@ test("native picker keeps readable Skills when a file and a subfolder cannot be 
   };
   setBrowserGlobal(t, "window", browser);
   const result = await pickSkillDirectory();
-  assert.deepEqual(result.skills.map(skill => skill.name), ["Useful"]);
-  assert.equal(result.contents[localSkillId("Local/valid/skill.MD")], "# Read me");
-  assert.equal(result.errors.length, 2);
+  assert.ok(result);
+  assert.deepEqual(result.entries.map(({ skill }) => skill.name), ["Useful"]);
+  assert.equal(result.entries[0].skill.id, localSkillId("Local/valid/skill.MD"));
+  assert.equal(result.entries[0].body, "# Read me");
+  assert.deepEqual(result.failures, [
+    { path: "Local/SKILL.md", reason: "fileUnreadable" },
+    { path: "Local/private", reason: "folderUnreadable" },
+  ]);
 });
 
 test("native picker distinguishes user cancellation from access and root traversal failures", async (t) => {
@@ -64,7 +68,7 @@ test("native picker distinguishes user cancellation from access and root travers
     throw new DOMException("Cancelled", "AbortError");
   } };
   setBrowserGlobal(t, "window", browser);
-  assert.deepEqual(await pickSkillDirectory(), emptyResult);
+  assert.equal(await pickSkillDirectory(), null);
 
   browser.showDirectoryPicker = unreadable;
   await assert.rejects(pickSkillDirectory(), { name: "NotAllowedError" });
@@ -75,9 +79,14 @@ test("native picker distinguishes user cancellation from access and root travers
   await assert.rejects(pickSkillDirectory(), { name: "AbortError" });
 });
 
+function folderFile(path: string, content: BlobPart) {
+  const file = new File([content], path.split("/").at(-1)!);
+  return Object.defineProperty(file, "webkitRelativePath", { value: path });
+}
+
 function openFolderInput(t: TestContext) {
   const input = {
-    files: [] as { name: string; webkitRelativePath: string; text: () => string }[],
+    files: [] as File[],
     onchange: undefined as (() => Promise<void> | void) | undefined,
     oncancel: undefined as (() => void) | undefined,
     setAttribute() {},
@@ -91,16 +100,28 @@ function openFolderInput(t: TestContext) {
 test("folder input skips unreadable files and imports remaining names and bodies", async (t) => {
   const input = openFolderInput(t);
   const pending = pickSkillDirectory();
+  const broken = folderFile("Local/broken/SKILL.md", "");
+  broken.arrayBuffer = unreadable;
   input.files = [
-    { name: "SKILL.md", webkitRelativePath: "Local/broken/SKILL.md", text: unreadable },
-    { name: "ignore.txt", webkitRelativePath: "Local/ignore.txt", text: unreadable },
-    { name: "skill.MD", webkitRelativePath: "Local/valid/skill.MD", text: () => validSkill },
+    broken,
+    folderFile("Local/ignore.txt", "Ignored"),
+    folderFile("Local/valid/skill.MD", validSkill),
+    folderFile("Local/invalid-utf8/SKILL.md", new Uint8Array([0xff])),
+    folderFile("Local/missing/SKILL.md", "# Missing metadata"),
+    folderFile("Local/unclosed/SKILL.md", "---\nname: Unclosed"),
   ];
   await input.onchange!();
   const result = await pending;
-  assert.deepEqual(result.skills.map(skill => skill.name), ["Useful"]);
-  assert.equal(result.contents[localSkillId("Local/valid/skill.MD")], "# Read me");
-  assert.equal(result.errors.length, 1);
+  assert.ok(result);
+  assert.equal(result.source.name, "Local");
+  assert.deepEqual(result.entries.map(({ skill }) => skill.name), ["Useful"]);
+  assert.equal(result.entries[0].body, "# Read me");
+  assert.deepEqual(result.failures, [
+    { path: "Local/broken/SKILL.md", reason: "fileUnreadable" },
+    { path: "Local/invalid-utf8/SKILL.md", reason: "invalidEncoding" },
+    { path: "Local/missing/SKILL.md", reason: "missingFrontMatter" },
+    { path: "Local/unclosed/SKILL.md", reason: "unclosedFrontMatter" },
+  ]);
 });
 
 test("cancelling the folder input settles the import without replacing the current catalog", async (t) => {
@@ -108,5 +129,54 @@ test("cancelling the folder input settles the import without replacing the curre
   const pending = pickSkillDirectory();
   assert.equal(typeof input.oncancel, "function");
   input.oncancel!();
-  assert.deepEqual(await pending, emptyResult);
+  assert.equal(await pending, null);
+});
+
+test("folder retries skip identical bytes and replace only updated relative paths", async (t) => {
+  const input = openFolderInput(t);
+  const read = async (files: File[]) => {
+    const pending = pickSkillDirectory();
+    input.files = files;
+    await input.onchange!();
+    const result = await pending;
+    assert.ok(result);
+    return result;
+  };
+  const pathA = "Local/same/SKILL.md";
+  const pathB = "Local/nested/same/SKILL.md";
+  const pathC = "Local/retry/SKILL.md";
+  const pathD = "Local/prior/SKILL.md";
+  const first = await read([
+    folderFile(pathA, validSkill), folderFile(pathB, validSkill),
+    folderFile(pathC, "Invalid"), folderFile(pathD, validSkill),
+  ]);
+  const initial = reconcileLocalSkills(new Map(), first.entries);
+  assert.deepEqual([initial.added, initial.unchanged, initial.updated, initial.entries.size], [3, 0, 0, 3]);
+
+  const updated = validSkill.replace("# Read me", "# Updated");
+  const retry = await read([
+    folderFile(pathA, updated), folderFile(pathB, validSkill),
+    folderFile(pathC, validSkill), folderFile(pathD, "Damaged"),
+  ]);
+  const merged = reconcileLocalSkills(initial.entries, retry.entries);
+  assert.deepEqual([merged.added, merged.unchanged, merged.updated, merged.entries.size], [1, 1, 1, 4]);
+  assert.equal(merged.entries.get(localSkillId(pathA))?.body, "# Updated");
+  assert.equal(merged.entries.get(localSkillId(pathB)), initial.entries.get(localSkillId(pathB)));
+  assert.equal(merged.entries.get(localSkillId(pathD)), initial.entries.get(localSkillId(pathD)));
+  assert.equal(initial.entries.get(localSkillId(pathA))?.body, "# Read me");
+
+  const repeated = reconcileLocalSkills(merged.entries, retry.entries);
+  assert.deepEqual([repeated.added, repeated.unchanged, repeated.updated, repeated.entries.size], [0, 3, 0, 4]);
+  assert.deepEqual(repeated.entries, merged.entries);
+});
+
+test("native handles distinguish folders with the same name when available", async () => {
+  const first = {} as FileSystemDirectoryHandle;
+  const second = {} as FileSystemDirectoryHandle;
+  first.isSameEntry = async (other) => other === first;
+  const previous = { name: "Local", handle: first };
+  assert.equal(await isSameLocalFolder(previous, { name: "Local", handle: second }), false);
+  assert.equal(await isSameLocalFolder(previous, { name: "Local", handle: first }), true);
+  assert.equal(await isSameLocalFolder(previous, { name: "Local" }), true);
+  assert.equal(await isSameLocalFolder(previous, { name: "Other" }), false);
 });

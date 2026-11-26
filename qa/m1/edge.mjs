@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, release, totalmem, version } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -574,34 +574,64 @@ try {
       location.hash = "#/";
     });
     await until(() => inspect(() => document.body.innerText.includes("Load local Skill folder")), "manual directory control");
-    const localFolder = join(repo, "qa", "fixtures", "local-skill-folder");
+    const localRequestStart = events.length;
+    const localFolder = join(scratch.directory, "local-skill-folder");
+    cpSync(join(repo, "qa", "fixtures", "local-skill-folder"), localFolder, { recursive: true });
+    const expectFolderSummary = (summary) => until(() => inspect((expected) => (
+      [...document.querySelectorAll('[role="status"]')].some((status) => status.textContent === expected)
+    ), summary), summary);
+    const expectFolderFailures = (summary, reasons) => until(() => inspect((expected, rows) => {
+      const details = [...document.querySelectorAll("details")].find((item) => item.querySelector("summary")?.textContent === expected);
+      return details?.open && rows.every((text) => [...details.querySelectorAll("li")].some((row) => row.textContent === text));
+    }, summary, reasons), summary);
     await choose("Load local Skill folder", localFolder);
-    await until(() => inspect(() => document.body.innerText.includes("Loaded 5 skills from your folder")), "manual folder result");
+    await expectFolderSummary("New: 5 · Unchanged (skipped): 0 · Updated: 0");
+    await expectFolderFailures("Could not read or parse: 1", [
+      "local-skill-folder/invalid/SKILL.md · Missing the opening --- metadata delimiter",
+    ]);
+
+    const changedFile = join(localFolder, "shared", "SKILL.md");
+    writeFileSync(changedFile, readFileSync(changedFile, "utf8")
+      .replace("name: Shared Name Skill", "name: Revised Shared Skill")
+      .replace("LOCAL_SHARED_A_README_5510", "QA_UPDATED_README"));
+    const addedFolder = join(localFolder, "new-skill");
+    mkdirSync(addedFolder);
+    writeFileSync(join(addedFolder, "SKILL.md"), "---\nname: Newly Imported Skill\n---\n# Added in the second pass\n");
     await inspect(() => {
-      const readText = File.prototype.text;
+      const readBuffer = File.prototype.arrayBuffer;
       window.m1QA.folderReadFailures = 0;
-      File.prototype.text = function () {
-        const path = this.webkitRelativePath;
-        if (path.endsWith("/api-review/SKILL.md") || path.endsWith("/invalid/SKILL.md")) {
+      File.prototype.arrayBuffer = function () {
+        if (this.webkitRelativePath.endsWith("/api-review/SKILL.md")) {
           window.m1QA.folderReadFailures++;
           return Promise.reject(new DOMException("Fixture file unavailable", "NotReadableError"));
         }
-        return readText.call(this);
+        return readBuffer.call(this);
       };
     });
     await choose("Load local Skill folder", localFolder);
-    await until(() => inspect(() => document.body.innerText.includes(
-      "Loaded 4 skills from your folder · Skipped 2 entries that could not be read or parsed",
-    )), "partial folder import in English");
-    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 2, "two failed file reads in English");
+    await expectFolderSummary("New: 1 · Unchanged (skipped): 3 · Updated: 1");
+    await expectFolderFailures("Could not read or parse: 2", [
+      "local-skill-folder/api-review/SKILL.md · Could not read the file",
+      "local-skill-folder/invalid/SKILL.md · Missing the opening --- metadata delimiter",
+    ]);
+    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 1);
+
+    await inspect(() => { location.hash = "#/skills"; });
+    await search('input[placeholder^="Search skills"]', "");
+    await until(() => inspect(() => document.body.innerText.includes("Total 6 skills")), "folder keeps previously readable skills without duplicates");
+    await inspect(() => [...document.querySelectorAll("h3")].find((el) => el.textContent === "Revised Shared Skill").click());
+    await until(() => inspect(() => document.body.innerText.includes("QA_UPDATED_README")), "updated folder skill markdown");
+    await inspect(() => { location.hash = "#/"; });
 
     await inspect(selectLanguage, "zh");
     await until(() => inspect(() => document.body.innerText.includes("加载本地 Skill 目录")), "Chinese folder control");
     await choose("加载本地 Skill 目录", localFolder);
-    await until(() => inspect(() => document.body.innerText.includes(
-      "已从本地目录加载 4 个 Skill · 已跳过 2 个无法读取或解析的条目",
-    )), "partial folder import in Chinese");
-    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 4, "two more failed file reads in Chinese");
+    await expectFolderSummary("新增导入 0 · 内容未变跳过 5 · 已更新覆盖 0");
+    await expectFolderFailures("已跳过 2 个无法读取或解析的条目", [
+      "local-skill-folder/api-review/SKILL.md · 无法读取文件",
+      "local-skill-folder/invalid/SKILL.md · 缺少元数据的起始分隔符 ---",
+    ]);
+    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 2);
 
     await inspect(selectLanguage, "en");
     await until(() => inspect(() => document.body.innerText.includes("Load local Skill folder")), "English folder control");
@@ -615,23 +645,26 @@ try {
     await until(() => inspect(() => {
       const text = document.body.innerText;
       const load = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Load local Skill folder");
-      return load && !load.disabled && !text.includes("已从本地目录加载 4 个 Skill")
+      return load && !load.disabled && !text.includes("Unchanged (skipped):")
         && !text.includes("Failed to read:") && text.includes("Back to sample catalog");
     }), "cancel returns to the loaded folder without an error");
     await inspect(() => { location.hash = "#/skills"; });
     await search('input[placeholder^="Search skills"]', "");
-    await until(() => inspect(() => document.body.innerText.includes("Total 4 skills")), "cancel preserves the four imported skills");
+    await until(() => inspect(() => document.body.innerText.includes("Total 6 skills")), "cancel preserves the six imported skills");
     await inspect(() => { location.hash = "#/"; });
     await until(() => inspect(() => document.body.innerText.includes("Back to sample catalog")), "local catalog controls");
     await clickButton("Back to sample catalog", true);
     await inspect(() => { location.hash = "#/skills"; });
     await search('input[placeholder^="Search skills"]', "");
     await until(() => inspect(() => document.body.innerText.includes("Total 8 skills")), "restored public catalog");
+    assert.equal(events.slice(localRequestStart).some(({ method, params }) => (
+      method === "Network.requestWillBeSent" && params.request.url.includes("/catalog/skills/_local_")
+    )), false, "local Skill detail stays off the network");
     console.log(JSON.stringify({
       partialFolderImport: {
-        englishFourLoadedTwoSkipped: "pass",
-        chineseFourLoadedTwoSkipped: "pass",
-        cancelPreservesFour: "pass",
+        addedUnchangedUpdated: "pass",
+        bilingualFailureDetails: "pass",
+        cancelPreservesSix: "pass",
         restoreEightSamples: "pass",
       },
     }));

@@ -2,15 +2,51 @@ import type { Skill } from "@/store/skillStore";
 import { withSuggestedCategory } from "./categorize.ts";
 import { localSkillId } from "./localSkillId.ts";
 
-export interface LocalLoadResult {
-  skills: Skill[];
-  contents: Record<string, string>;
-  errors: string[];
+export interface LocalSkillEntry {
+  skill: Skill;
+  body: string;
+  sourceText: string;
 }
 
-interface PickedSkill {
+export interface LocalFolderFailure {
   path: string;
-  content: string;
+  reason: "fileUnreadable" | "folderUnreadable" | "invalidEncoding" | "missingFrontMatter" | "unclosedFrontMatter";
+}
+
+export interface LocalFolderSource {
+  name: string;
+  handle?: FileSystemDirectoryHandle;
+}
+
+interface LocalFolderSelection {
+  source: LocalFolderSource;
+  entries: LocalSkillEntry[];
+  failures: LocalFolderFailure[];
+}
+
+export async function isSameLocalFolder(previous: LocalFolderSource, next: LocalFolderSource): Promise<boolean> {
+  if (previous.name !== next.name) return false;
+  // The file input only exposes the root name inside webkitRelativePath.
+  if (!previous.handle || !next.handle) return true;
+  return previous.handle.isSameEntry(next.handle);
+}
+
+export function reconcileLocalSkills(previous: ReadonlyMap<string, LocalSkillEntry>, incoming: LocalSkillEntry[]) {
+  const entries = new Map(previous);
+  let added = 0;
+  let unchanged = 0;
+  let updated = 0;
+  for (const entry of incoming) {
+    const existing = entries.get(entry.skill.id);
+    if (existing?.sourceText === entry.sourceText) {
+      unchanged++;
+      continue;
+    }
+    if (existing) updated++;
+    else added++;
+    entries.set(entry.skill.id, entry);
+  }
+  return { entries, added, unchanged, updated };
 }
 
 function splitLines(text: string): string[] {
@@ -18,15 +54,15 @@ function splitLines(text: string): string[] {
 }
 
 // Mirrors scripts/generate-catalog.mjs: single-line "key: value" front matter.
-function parseFrontMatter(content: string): { data: Record<string, string | null>; body: string } | null {
+function parseFrontMatter(content: string) {
   const lines = splitLines(content);
-  if (lines.length === 0 || lines[0].trim() !== "---") return null;
+  if (lines[0].trim() !== "---") return { reason: "missingFrontMatter" } as const;
   let end = -1;
   for (let i = 1; i < lines.length; i += 1) {
     if (lines[i].trim() === "---") { end = i; break; }
   }
-  if (end === -1) return null;
-  const data: Record<string, string | null> = {};
+  if (end === -1) return { reason: "unclosedFrontMatter" } as const;
+  const data: Record<string, string | null> = Object.create(null);
   for (let i = 1; i < end; i += 1) {
     const line = lines[i];
     const idx = line.indexOf(":");
@@ -52,51 +88,58 @@ function asStr(value: string | null | undefined): string | null {
   return null;
 }
 
-function buildResult(picked: PickedSkill[], errors: string[]): LocalLoadResult {
-  const skills: Skill[] = [];
-  const contents: Record<string, string> = {};
-  for (const p of picked) {
-    const parsed = parseFrontMatter(p.content);
-    if (!parsed) {
-      errors.push(p.path + ": no valid front matter");
-      continue;
-    }
-    const id = localSkillId(p.path);
-    const skill: Skill = {
-      id,
-      name: asStr(parsed.data.name) ?? p.path,
-      description: asStr(parsed.data.description) ?? "",
-      category: asStr(parsed.data.category),
-      risk: asStr(parsed.data.risk),
-      date_added: asStr(parsed.data.date_added),
-      source_path: "",
-      source: "local",
-      favorite: false,
-      icon: asStr(parsed.data.icon),
-    };
-    skills.push(withSuggestedCategory(skill));
-    contents[id] = parsed.body;
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+async function readSkill(selection: LocalFolderSelection, path: string, getFile: () => File | Promise<File>) {
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await (await getFile()).arrayBuffer();
+  } catch {
+    selection.failures.push({ path, reason: "fileUnreadable" });
+    return;
   }
-  return { skills, contents, errors };
+  let sourceText: string;
+  try {
+    sourceText = utf8.decode(bytes);
+  } catch {
+    selection.failures.push({ path, reason: "invalidEncoding" });
+    return;
+  }
+  const parsed = parseFrontMatter(sourceText);
+  if (parsed.reason) {
+    selection.failures.push({ path, reason: parsed.reason });
+    return;
+  }
+  const skill: Skill = {
+    id: localSkillId(path),
+    name: asStr(parsed.data.name) ?? path,
+    description: asStr(parsed.data.description) ?? "",
+    category: asStr(parsed.data.category),
+    risk: asStr(parsed.data.risk),
+    date_added: asStr(parsed.data.date_added),
+    source_path: "",
+    source: "local",
+    favorite: false,
+    icon: asStr(parsed.data.icon),
+  };
+  selection.entries.push({ skill: withSuggestedCategory(skill), body: parsed.body, sourceText });
 }
 
 async function walkDirectory(
   handle: FileSystemDirectoryHandle,
   relativePath: string,
-  picked: PickedSkill[],
-  errors: string[],
+  selection: LocalFolderSelection,
 ): Promise<void> {
   for await (const [name, entry] of handle.entries()) {
     const path = `${relativePath}/${name}`;
-    try {
-      if (entry.kind === "file" && name.toLowerCase() === "skill.md") {
-        const file = await (entry as FileSystemFileHandle).getFile();
-        picked.push({ path, content: await file.text() });
-      } else if (entry.kind === "directory") {
-        await walkDirectory(entry as FileSystemDirectoryHandle, path, picked, errors);
+    if (entry.kind === "file" && name.toLowerCase() === "skill.md") {
+      await readSkill(selection, path, () => (entry as FileSystemFileHandle).getFile());
+    } else if (entry.kind === "directory") {
+      try {
+        await walkDirectory(entry as FileSystemDirectoryHandle, path, selection);
+      } catch {
+        selection.failures.push({ path, reason: "folderUnreadable" });
       }
-    } catch {
-      errors.push(path + ": could not read entry");
     }
   }
 }
@@ -105,21 +148,20 @@ type PickerWindow = Window & {
   showDirectoryPicker?: (options?: { mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle>;
 };
 
-async function pickWithDirectoryPicker(pick: () => Promise<FileSystemDirectoryHandle>): Promise<LocalLoadResult> {
+async function pickWithDirectoryPicker(pick: () => Promise<FileSystemDirectoryHandle>): Promise<LocalFolderSelection | null> {
   let root: FileSystemDirectoryHandle;
   try {
     root = await pick();
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return buildResult([], []);
+    if (error instanceof DOMException && error.name === "AbortError") return null;
     throw error;
   }
-  const picked: PickedSkill[] = [];
-  const errors: string[] = [];
-  await walkDirectory(root, root.name, picked, errors);
-  return buildResult(picked, errors);
+  const selection: LocalFolderSelection = { source: { name: root.name, handle: root }, entries: [], failures: [] };
+  await walkDirectory(root, root.name, selection);
+  return selection;
 }
 
-async function pickWithWebkitDirectory(): Promise<LocalLoadResult> {
+async function pickWithWebkitDirectory(): Promise<LocalFolderSelection | null> {
   const files = await new Promise<File[]>((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
@@ -129,21 +171,18 @@ async function pickWithWebkitDirectory(): Promise<LocalLoadResult> {
     input.oncancel = () => resolve([]);
     input.click();
   });
-  const picked: PickedSkill[] = [];
-  const errors: string[] = [];
+  if (files.length === 0) return null;
+  const [name] = files[0].webkitRelativePath.split("/");
+  const selection: LocalFolderSelection = { source: { name }, entries: [], failures: [] };
   for (const file of files) {
     if (file.name.toLowerCase() !== "skill.md") continue;
     const path = file.webkitRelativePath || file.name;
-    try {
-      picked.push({ path, content: await file.text() });
-    } catch {
-      errors.push(path + ": could not read entry");
-    }
+    await readSkill(selection, path, () => file);
   }
-  return buildResult(picked, errors);
+  return selection;
 }
 
-export async function pickSkillDirectory(): Promise<LocalLoadResult> {
+export async function pickSkillDirectory(): Promise<LocalFolderSelection | null> {
   const showPicker = (window as PickerWindow).showDirectoryPicker;
   if (typeof showPicker === "function") {
     return pickWithDirectoryPicker(() => showPicker.call(window, { mode: "read" }));

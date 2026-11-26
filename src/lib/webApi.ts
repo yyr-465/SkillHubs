@@ -10,6 +10,7 @@ import type {
   Tag,
 } from "@/store/skillStore";
 import type { AppSettings } from "@/store/settingsStore";
+import { isSameLocalFolder, pickSkillDirectory, reconcileLocalSkills, type LocalFolderSource, type LocalSkillEntry } from "./localSkills";
 
 /**
  * Web data layer. Replaces the Tauri IPC bridge in the browser build.
@@ -50,7 +51,7 @@ function writeJson(key: string, value: unknown): void {
 let catalogPromise: Promise<Skill[]> | null = null;
 
 async function catalog(): Promise<Skill[]> {
-  if (localOverride) return localOverride;
+  if (localFolder) return [...localFolder.entries.values()].map(({ skill }) => skill);
   if (!catalogPromise) {
     catalogPromise = fetch(CATALOG_URL)
       .then((res) => {
@@ -64,8 +65,7 @@ async function catalog(): Promise<Skill[]> {
 
 const contentCache = new Map<string, string>();
 
-async function skillContent(id: string): Promise<string | null> {
-  if (id in localContents) return localContents[id];
+async function catalogSkillContent(id: string): Promise<string> {
   const cached = contentCache.get(id);
   if (cached !== undefined) return cached;
   const res = await fetch(`${SKILLS_DIR}/${encodeURIComponent(id)}.md`);
@@ -80,18 +80,28 @@ async function skillContent(id: string): Promise<string | null> {
 
 // ── Locally loaded skills (opt-in, browser-only, nothing uploaded) ────────
 
-let localOverride: Skill[] | null = null;
-let localContents: Record<string, string> = {};
+let localFolder: { source: LocalFolderSource; entries: ReadonlyMap<string, LocalSkillEntry> } | null = null;
+let localImportVersion = 0;
 
-/** Replace the static catalogue with skills the user picked from a local folder. */
-export function setLocalSkills(
-  skills: Skill[] | null,
-  contents: Record<string, string> = {},
-): void {
-  if (skills) migrateLegacyLocalRecords(skills);
-  localOverride = skills;
-  localContents = contents;
-  contentCache.clear();
+export async function importLocalSkills() {
+  const version = ++localImportVersion;
+  const selection = await pickSkillDirectory();
+  if (!selection || version !== localImportVersion) return null;
+
+  const { source, entries: incoming, failures } = selection;
+  const previous = localFolder;
+  const sameFolder = incoming.length > 0 && previous && await isSameLocalFolder(previous.source, source);
+  if (version !== localImportVersion) return null;
+
+  const { entries, added, unchanged, updated } = reconcileLocalSkills(sameFolder ? previous.entries : new Map(), incoming);
+  if (added > 0) migrateLegacyLocalRecords([...entries.values()].map(({ skill }) => skill));
+  if (incoming.length > 0) localFolder = { source, entries };
+  return { added, unchanged, updated, failures };
+}
+
+export function resetLocalSkills(): void {
+  localImportVersion++;
+  localFolder = null;
 }
 
 /** Preserve old folder-name keyed records when that name identifies one local Skill. */
@@ -132,7 +142,7 @@ function migrateLegacyLocalRecords(skills: Skill[]): void {
 }
 
 export function hasLocalSkills(): boolean {
-  return localOverride !== null;
+  return localFolder !== null;
 }
 
 // ── Favorites ──────────────────────────────────────────────────────────────
@@ -370,11 +380,11 @@ export async function webInvoke<T>(
     }
     case "get_skill_content": {
       const id = String(args.id ?? "");
-      const skills = await catalog();
-      const skill = skills.find((s) => s.id === id);
+      const folder = localFolder;
+      const localEntry = folder?.entries.get(id);
+      const skill = folder ? localEntry?.skill : (await catalog()).find((s) => s.id === id);
       if (!skill) return null as T;
-      const content = await skillContent(id);
-      const original = content ?? "";
+      const original = localEntry?.body ?? await catalogSkillContent(id);
       return {
         id: skill.id,
         name: skill.name,
