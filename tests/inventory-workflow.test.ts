@@ -137,7 +137,10 @@ test("selecting an optional step opens its pending requirements in place", () =>
   assert.deepEqual(included.steps.at(-1), {
     stepId: "legacy-picker",
     included: true,
-    requirements: [{ requirementId: "native-picker-testing", candidates: [], review: { status: "pending" } }],
+    requirements: [
+      { requirementId: "native-picker-testing", candidates: [], review: { status: "pending" } },
+      { requirementId: "folder-import-retry", candidates: [], review: { status: "pending" } },
+    ],
   });
   assert.deepEqual(included.steps.slice(0, -1), skipped.steps.slice(0, -1));
 
@@ -152,6 +155,27 @@ test("selecting an optional step opens its pending requirements in place", () =>
     sameFileInstallationIds: [],
   }]);
   assert.deepEqual(pickerRow.review, { status: "pending" });
+});
+
+test("the real-trial browser aliases surface locatable leads without confirming coverage", () => {
+  const manifest = inventoryFixture();
+  const [devtools, automation, unrelated] = manifest.installations;
+  devtools.description = "Inspect a web page with DevTools.";
+  automation.description = "Browser automation with retries.";
+  unrelated.description = "Integrate mydevtools and automate a terminal.";
+  const result = analyzeVariant(manifest);
+  for (const step of ["verify", "release"]) {
+    const row = requirement(result, step, "browser-e2e");
+    const leads = row.candidates.filter(({ installationId }) => installationId !== manifest.installations[4].id);
+    assert.deepEqual(leads.map(({ installationId, evidence, locations }) => ({
+      installationId, phrases: evidence.flatMap(({ matchedPhrases }) => matchedPhrases), locations,
+    })), [
+      { installationId: devtools.id, phrases: ["devtools"], locations: devtools.locations },
+      { installationId: automation.id, phrases: ["browser automation"], locations: automation.locations },
+    ]);
+    assert.equal(row.review.status, "pending");
+  }
+  assert.deepEqual(result.confirmedGaps, []);
 });
 
 test("an empty inventory leaves all included requirements pending without gaps", () => {

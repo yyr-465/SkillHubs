@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openAsBlob, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { instrumentPage, until, withEdge } from "./edge-runtime.mjs";
+import { analyzeInventory, readInventory } from "../../src/lib/inventory.ts";
+import { inventoryDeliveryWorkflow } from "../../src/lib/inventoryWorkflow.ts";
+import { analyzeWorkflowCoverage } from "../../src/lib/workflowCoverage.ts";
 
 const { values: options } = parseArgs({ options: {
   build: { type: "string", default: "dist" },
   screenshots: { type: "string" },
   translation: { type: "boolean" },
+  "real-manifest": { type: "string" },
 } });
+assert.ok(!(options["real-manifest"] && options.screenshots), "Real-manifest mode cannot save screenshots");
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const base = "/SkillHubs/";
 const inventoryFile = fileURLToPath(new URL("inventory-v1.json", import.meta.url));
@@ -270,10 +275,10 @@ async function accept(client, url) {
     const requests = activity.filter(({ method }) => ["Network.requestWillBeSent", "Network.webSocketCreated", "Network.webTransportCreated"].includes(method))
       .map(({ params }) => params.request?.url ?? params.url);
     const changes = activity.filter(({ method }) => method.startsWith("DOMStorage.domStorageItem")).map(({ method }) => method);
-    assert.deepEqual(requests, [], `${name} page network activity`);
-    assert.deepEqual(await inspect(() => window.m2QA.storage), [], `${name} storage API operations`);
+    assert.equal(requests.length, 0, `${name} page network activity`);
+    assert.equal(await inspect(() => window.m2QA.storage.length), 0, `${name} storage API operations`);
     assert.deepEqual(changes, [], `${name} DOMStorage mutations`);
-    assert.deepEqual(await readStorageContents(), beforeStorage, `${name} persisted state`);
+    assert.ok(JSON.stringify(await readStorageContents()) === JSON.stringify(beforeStorage), `${name} persisted state`);
     return { name, networkRequests: requests.length, storageOperations: changes.length };
   }
 
@@ -293,6 +298,79 @@ async function accept(client, url) {
     method === "Network.requestWillBeSent" && params.request.url.includes("m22-observer=probe")), "unblocked network observer probe");
   assert.ok((await inspect(() => window.m2QA.storage)).includes("getItem"), "storage observer detects reads");
   assert.ok((await inspect(() => window.m2QA.storage)).includes("setItem"), "storage observer detects writes");
+
+  if (options["real-manifest"]) {
+    const path = resolve(options["real-manifest"]);
+    const file = await openAsBlob(path).catch(() => null);
+    assert.ok(file, "Real manifest file could not be opened");
+    const imported = await readInventory(file);
+    assert.ok(imported.ok, "Real manifest must pass the production V1 import boundary");
+    const { manifest } = imported;
+    const overview = analyzeInventory(manifest);
+    const result = analyzeWorkflowCoverage({
+      manifest, workflow: inventoryDeliveryWorkflow, includedOptionalStepIds: ["legacy-picker"],
+    });
+    const target = row("verify", "browser-e2e");
+    const candidates = result.steps.find(({ stepId }) => stepId === "verify").requirements
+      .find(({ requirementId }) => requirementId === "browser-e2e").candidates;
+    assert.ok(candidates.length > 0, "The real trial needs a browser verification candidate");
+    const lead = candidates[0];
+    const details = candidate(target, lead.installationId);
+    const installation = `#installation-${lead.installationId}`;
+    await changeLanguage("en");
+    const privacy = await observingReview("real trial", async () => {
+      await chooseWorkflow(path, "en", [overview.installationCount, overview.contentCount, overview.sourceCount]);
+      assert.equal(await exists('[data-workflow-scope="limited"]'), result.scope.hasScanLimitations);
+      await openStep("legacy-picker");
+      await activate(action(picker, "include-step"), { key: " " });
+      await until(() => exists(row("legacy-picker", "folder-import-retry")), "retry verification row");
+      await openStep("verify");
+      await expectStatus(target, "pending");
+      assert.equal(await inspect((selector) => document.querySelectorAll(selector).length, `${target} [data-workflow-candidate]`), candidates.length);
+      try {
+        await openDetails(details);
+        // The browser opens <details> before React handles its toggle event and mounts the body.
+        await until(() => exists(`${details} [data-workflow-locators] [data-inventory-location]`), "real candidate details rendered");
+      } catch {
+        throw new Error("Real candidate details did not finish opening");
+      }
+      const checks = await inspect((selector, paths, expected) => {
+        const node = document.querySelector(selector);
+        const locators = [...node.querySelectorAll("[data-workflow-locators] [data-inventory-location] code")];
+        const evidence = [...node.querySelectorAll("[data-workflow-evidence]")].map((entry) => ({
+          field: entry.dataset.workflowEvidence,
+          text: entry.querySelector("[data-workflow-raw]").textContent,
+          matchedPhrases: [...entry.querySelectorAll("[data-workflow-phrase]")].map((phrase) => phrase.textContent),
+        }));
+        return {
+          locators: paths.length === locators.length && paths.every((path, index) => locators[index].textContent === path),
+          evidence: JSON.stringify(evidence) === JSON.stringify(expected),
+        };
+      }, details, lead.locations.map(({ relativePath }) => relativePath), lead.evidence);
+      assert.ok(checks.locators, "Real candidate displayed locator count, order or paths did not match");
+      assert.ok(checks.evidence, "Real candidate displayed evidence fields, excerpts or phrases did not match");
+      try {
+        await activate(action(details, "view-installation"));
+        await until(() => inspect((selector) => document.activeElement.matches(selector), installation), "installation focus");
+      } catch {
+        throw new Error("Real candidate did not navigate to its installation");
+      }
+      try {
+        await activate(action(installation, "return-review"));
+        await until(() => inspect((selector) => document.activeElement.matches(selector), target), "return to review");
+      } catch {
+        throw new Error("Real candidate did not return to its review row");
+      }
+      assert.deepEqual(await gaps(), []);
+      await clear("en");
+    });
+    console.log(JSON.stringify({
+      edge: browser.product, realTrial: "pass", installations: overview.installationCount,
+      browserCandidates: candidates.length, verifiedLocators: lead.locations.length,
+      scanLimited: result.scope.hasScanLimitations, ...privacy,
+    }));
+    return;
+  }
 
   async function verifyCandidate(rowSelector, expected) {
     const selector = candidate(rowSelector, expected.installationId);

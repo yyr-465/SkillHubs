@@ -163,6 +163,8 @@
   "inventory.workflow.step.legacy-picker.outcome": "Verify native directory selection when the legacy Catalog picker is part of the goal.",
   "inventory.workflow.requirement.native-picker-testing": "Native directory picker testing",
   "inventory.workflow.outcome.legacy-picker.native-picker-testing": "Exercise the native Windows folder chooser and its fallback.",
+  "inventory.workflow.requirement.folder-import-retry": "Folder import retry verification",
+  "inventory.workflow.outcome.legacy-picker.folder-import-retry": "Verify that retrying a partial folder import keeps prior results and reports the failed files.",
   "localSkills.load": "Load local Skill folder",
   "localSkills.loading": "Reading...",
   "localSkills.loaded": "Loaded {count} skills from your folder",

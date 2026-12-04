@@ -163,6 +163,8 @@
   "inventory.workflow.step.legacy-picker.outcome": "旧版 Catalog 文件夹选择器属于本次目标时，验证原生目录选择。",
   "inventory.workflow.requirement.native-picker-testing": "原生目录选择器测试",
   "inventory.workflow.outcome.legacy-picker.native-picker-testing": "检查 Windows 原生文件夹选择器及其备用方式。",
+  "inventory.workflow.requirement.folder-import-retry": "文件夹导入重试验证",
+  "inventory.workflow.outcome.legacy-picker.folder-import-retry": "验证部分导入后重试能保留已有结果，并提示导入失败的文件。",
   "localSkills.load": "加载本地 Skill 目录",
   "localSkills.loading": "读取中...",
   "localSkills.loaded": "已从本地目录加载 {count} 个 Skill",
