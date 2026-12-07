@@ -7,16 +7,11 @@ import type {
   InventoryInstallation,
   InventoryManifest,
 } from "../../../shared/inventory/manifest.ts";
+import { InventoryLocations, type SourceLabel } from "./InventoryLocations";
+import { WorkflowReview } from "./WorkflowReview";
+import { button, destinationFocus, field, focus, hashValue, muted, secondary, surface, wrap } from "./styles";
 
 const PAGE_SIZE = 50;
-const surface = "min-w-0 rounded-lg border border-border bg-card p-3 @sm:p-4";
-const muted = "text-sm leading-relaxed text-muted-foreground";
-const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-const button = "inline-flex min-w-0 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50 " + focus;
-const secondary = button + " border border-border bg-background hover:bg-accent";
-const field = "min-w-0 w-full rounded-md border border-border bg-background px-2 py-2 text-sm " + focus;
-const wrap = "[overflow-wrap:anywhere]";
-const hashValue = "block @sm:inline";
 
 export default function Inventory() {
   const { t } = useTranslation();
@@ -117,8 +112,6 @@ export default function Inventory() {
   );
 }
 
-type SourceLabel = (rootId: string) => string;
-
 function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
   const { t, lang } = useTranslation();
   const analysis = useMemo(() => analyzeInventory(manifest), [manifest]);
@@ -130,11 +123,13 @@ function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
   const [rootId, setRootId] = useState("");
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<{ id: string } | null>(null);
+  const [reviewReturn, setReviewReturn] = useState<{ toRow: () => void; installationId?: string } | null>(null);
   const filtered = useMemo(() =>
     filterInstallations(manifest.installations, query, rootId), [manifest, query, rootId]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const first = (page - 1) * PAGE_SIZE;
   const visible = filtered.slice(first, first + PAGE_SIZE);
+  const returnAtInstallation = reviewReturn?.installationId && visible.some(({ id }) => id === reviewReturn.installationId);
 
   function sourceLabel(id: string) {
     const source = sources.get(id);
@@ -151,6 +146,28 @@ function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
     setPage(Math.floor(index / PAGE_SIZE) + 1);
     setTarget({ id });
   }
+
+  function viewReviewInstallation(id: string, toRow: () => void) {
+    setReviewReturn({ toRow, installationId: id });
+    showInstallation(id);
+  }
+
+  function browseReviewInstallations(toRow: () => void) {
+    setReviewReturn({ toRow });
+    setQuery("");
+    setRootId("");
+    setPage(1);
+    focusInventoryHeading("inventory-installations-heading");
+  }
+
+  const returnButton = reviewReturn && (
+    <button type="button" data-workflow-action="return-review" className={secondary + " " + wrap} onClick={() => {
+      reviewReturn.toRow();
+      setReviewReturn(null);
+    }}>
+      {t("inventory.workflow.returnReview")}
+    </button>
+  );
 
   useEffect(() => {
     if (!target) return;
@@ -185,8 +202,17 @@ function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
         </dl>
       </div>
 
+      <WorkflowReview
+        manifest={manifest}
+        sourceLabel={sourceLabel}
+        onViewInstallation={viewReviewInstallation}
+        onBrowseInstallations={browseReviewInstallations}
+        onViewCoverage={() => focusInventoryHeading("inventory-coverage-heading")}
+        onReset={() => setReviewReturn(null)}
+      />
+
       <section id="inventory-coverage" className={surface + " space-y-3"} aria-labelledby="inventory-coverage-heading">
-        <h2 id="inventory-coverage-heading" className="flex items-center gap-2 text-lg font-semibold">
+        <h2 id="inventory-coverage-heading" tabIndex={-1} className={"flex scroll-m-4 items-center gap-2 rounded text-lg font-semibold " + destinationFocus}>
           <FolderSearch aria-hidden="true" className="size-4 shrink-0" />
           {t("inventory.coverage")}
         </h2>
@@ -257,7 +283,8 @@ function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
       </section>
 
       <section id="inventory-installations" className="min-w-0 space-y-3" aria-labelledby="inventory-installations-heading">
-        <h2 id="inventory-installations-heading" className="text-lg font-semibold">{t("inventory.installations")}</h2>
+        <h2 id="inventory-installations-heading" tabIndex={-1} className={"scroll-m-4 rounded text-lg font-semibold " + destinationFocus}>{t("inventory.installations")}</h2>
+        {!returnAtInstallation && returnButton}
         {manifest.installations.length === 0 ? <p className={muted}>{t("inventory.noInstallations")}</p> : (
           <>
             <div className="grid gap-2 @md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -313,12 +340,13 @@ function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
                   key={installation.id}
                   id={"installation-" + installation.id}
                   tabIndex={-1}
-                  className={surface + " space-y-2 scroll-m-4 " + focus}
+                  className={surface + " space-y-2 scroll-m-4 " + destinationFocus}
                 >
                   <h3 className={"font-semibold " + wrap}><bdi>{installation.name}</bdi></h3>
                   <p className={muted + " whitespace-pre-wrap " + wrap}><bdi>{installation.description}</bdi></p>
                   <p className={"text-xs text-muted-foreground " + wrap}>SHA-256 <code className={hashValue} dir="ltr">{installation.skillMdSha256}</code></p>
                   <InstallationLocations installation={installation} sourceLabel={sourceLabel} />
+                  {reviewReturn?.installationId === installation.id && returnButton}
                 </li>
               ))}
             </ul>
@@ -327,6 +355,12 @@ function InventoryResults({ manifest }: { manifest: InventoryManifest }) {
       </section>
     </>
   );
+}
+
+function focusInventoryHeading(id: string) {
+  const heading = document.getElementById(id);
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: "start" });
 }
 
 function EvidenceGroup({
@@ -425,14 +459,7 @@ function InstallationLocations({ installation, sourceLabel }: { installation: In
       {installation.compatibility && (
         <p>{t("inventory.compatibility")} <bdi>{installation.compatibility}</bdi></p>
       )}
-      <ul className="space-y-1">
-        {installation.locations.map(({ rootId, relativePath }) => (
-          <li key={rootId + "/" + relativePath} className="flex min-w-0 flex-col gap-y-0.5 @sm:flex-row @sm:flex-wrap @sm:gap-x-2 @sm:gap-y-0">
-            <span className="text-muted-foreground">{sourceLabel(rootId)}</span>
-            <code className="min-w-0" dir="ltr"><bdi>{relativePath}</bdi></code>
-          </li>
-        ))}
-      </ul>
+      <InventoryLocations locations={installation.locations} sourceLabel={sourceLabel} />
     </div>
   );
 }

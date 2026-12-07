@@ -652,6 +652,35 @@ try {
     await search('input[placeholder^="Search skills"]', "");
     await until(() => inspect(() => document.body.innerText.includes("Total 6 skills")), "cancel preserves the six imported skills");
     await inspect(() => { location.hash = "#/"; });
+    await openInventoryFromDashboard();
+    await choose("Choose inventory file", join(repo, "qa", "m2", "inventory-v1.json"));
+    await expectCounts([7, 6, 2]);
+    const contract = '[data-workflow-step="contract"]';
+    const schema = `${contract} [data-workflow-requirement="schema-validation"]`;
+    async function activateReviewControl(selector, key = "Enter", virtualKey = 13) {
+      await until(() => inspect((address) => {
+        const element = document.querySelector(address);
+        if (!element?.getClientRects().length || element.disabled) return false;
+        element.focus();
+        return document.activeElement === element;
+      }, selector), "visible review control");
+      await press(key, key, virtualKey);
+    }
+    await activateReviewControl("[data-workflow-select]", "End", 35);
+    await activateReviewControl(`${contract} > summary`);
+    await activateReviewControl(`${schema} [data-workflow-candidate] > summary`);
+    await activateReviewControl(`${schema} [data-workflow-candidate][open] [data-workflow-action="confirm-candidate"]`);
+    await until(() => inspect((selector) => document.querySelector(selector)?.dataset.workflowStatus === "confirmed_covered", schema),
+      "confirmed workflow decision before leaving inventory");
+    await activateReviewControl('aside a[href="#/skills"]');
+    await until(() => inspect(() => document.body.innerText.includes("Total 6 skills")), "Catalog retains the six imported skills after workflow review");
+    await until(() => inspect(() => [...document.querySelectorAll("h3")].some((heading) => heading.textContent === "Revised Shared Skill")),
+      "Catalog retains the updated Skill after workflow review");
+    await activateReviewControl('aside a[href="#/"]');
+    await openInventoryFromDashboard();
+    await expectCounts([]);
+    assert.ok(await inspect(() => !document.querySelector("[data-workflow-select]")), "V1 workflow session is cleared on re-entry");
+    await activateReviewControl('aside a[href="#/"]');
     await until(() => inspect(() => document.body.innerText.includes("Back to sample catalog")), "local catalog controls");
     await clickButton("Back to sample catalog", true);
     await inspect(() => { location.hash = "#/skills"; });
@@ -665,6 +694,7 @@ try {
         addedUnchangedUpdated: "pass",
         bilingualFailureDetails: "pass",
         cancelPreservesSix: "pass",
+        inventoryRoundTrip: "pass",
         restoreEightSamples: "pass",
       },
     }));
