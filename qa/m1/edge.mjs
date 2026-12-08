@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, release, totalmem, version } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -28,6 +28,7 @@ const profile = join(scratch.directory, "edge-profile");
 let edge;
 let server;
 let socket;
+let closeBrowser;
 
 async function until(check, label, timeout = 7_000) {
   const stop = performance.now() + timeout;
@@ -142,6 +143,12 @@ function instrumentPage() {
   }, true);
 }
 
+function selectLanguage(value) {
+  const select = document.querySelector("aside select");
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 const summaryCounts = () => [...document.querySelectorAll("#inventory-summary dd")].map((el) => Number(el.textContent));
 const installationCount = () => document.querySelectorAll("#inventory-installations [id^=installation-]").length;
 const allLinks = () => [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
@@ -163,6 +170,7 @@ try {
   edge.on("error", (error) => { browserLog += error.message + "\n"; });
   edge.stderr.on("data", (data) => { browserLog += data.toString(); });
   const { send, inspect, events } = await connect();
+  closeBrowser = () => send("Browser.close");
   await send("Page.enable", { enableFileChooserOpenedEvent: true });
   await send("Page.bringToFront");
   await send("DOM.enable");
@@ -235,29 +243,157 @@ try {
     assert.deepEqual(await inspect(summaryCounts), []);
     assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Choose inventory file");
   }
+  async function openInventoryFromDashboard() {
+    await until(async () => (await inspect(allLinks)).includes("#/inventory"), "dashboard inventory entry");
+    await inspect(() => document.querySelector('a[href="#/inventory"]').click());
+    await until(() => inspect(() => document.querySelector("#inventory-title")?.textContent), "inventory re-entry");
+  }
+  async function expectNarrowNavigation(label, expanded) {
+    assert.deepEqual(await inspect(() => {
+      const toggle = document.querySelector('aside button[aria-controls]');
+      const panel = document.getElementById(toggle.getAttribute("aria-controls"));
+      const sidebar = toggle.closest("aside").getBoundingClientRect();
+      const main = document.querySelector("main").getBoundingClientRect();
+      const { clientWidth, scrollWidth } = document.documentElement;
+      return {
+        label: toggle.textContent.trim(),
+        expanded: toggle.getAttribute("aria-expanded"),
+        panelVisible: panel.getClientRects().length > 0,
+        fullWidth: main.left === 0 && main.right === clientWidth,
+        inFlow: sidebar.bottom <= main.top,
+        pageFits: scrollWidth <= clientWidth,
+      };
+    }), { label, expanded: String(expanded), panelVisible: expanded, fullWidth: true, inFlow: true, pageFits: true });
+  }
+  async function expectWrappedInventoryValues(path, hash) {
+    assert.deepEqual(await inspect((path, hash) => {
+      return ["#inventory-evidence details", "#inventory-installations [id^=installation-]"].flatMap((cards) =>
+        [path, hash].map((value) => {
+          const code = [...document.querySelectorAll(`${cards} code`)].find((element) => element.textContent === value);
+          if (!code) return false;
+          const bounds = code.closest(cards).getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          const lines = [...range.getClientRects()];
+          return new Set(lines.map(({ top }) => top)).size > 1 &&
+            lines.every(({ left, right }) => left >= bounds.left && right <= bounds.right);
+        }));
+    }, path, hash), [true, true, true, true], "full path and hash wrap inside evidence and installation cards");
+  }
 
   await viewport(1440, 1000);
   await send("Page.navigate", { url: origin + pagesBase + "#/inventory" });
   await until(() => inspect(() => document.querySelector("#inventory-title")?.textContent), "empty inventory");
   assert.deepEqual(await inspect(summaryCounts), []);
+  assert.deepEqual(await inspect(() => {
+    const sidebar = document.querySelector("aside");
+    const panel = sidebar.querySelector("nav");
+    return {
+      toggleVisible: sidebar.querySelector("button[aria-controls]").getClientRects().length > 0,
+      panelVisible: panel.getClientRects().length > 0,
+      sidebarPosition: getComputedStyle(sidebar).position,
+      sidebarWidth: sidebar.offsetWidth,
+      contentLeft: document.querySelector("main").getBoundingClientRect().left,
+    };
+  }), { toggleVisible: false, panelVisible: true, sidebarPosition: "fixed", sidebarWidth: 224, contentLeft: 224 });
+  await inspect(() => document.querySelector('aside a[href="#/"]').focus());
+  await press("Enter", "Enter", 13);
+  await openInventoryFromDashboard();
   await screenshot("empty-desktop");
-  await choose("Choose inventory file", exampleFile);
+  const longPath = "版本说明/" + "inventory".repeat(22) + "/SKILL.md";
+  const responsiveExample = structuredClone(example);
+  responsiveExample.installations[2].locations[0].relativePath = longPath;
+  const responsiveFile = join(scratch.directory, "responsive-inventory.json");
+  writeFileSync(responsiveFile, JSON.stringify(responsiveExample));
+  await choose("Choose inventory file", responsiveFile);
   await expectCounts([3, 2, 2]);
   await noHorizontalOverflow();
   await screenshot("synthetic-desktop");
   await viewport(390, 844);
+  await expectNarrowNavigation("Show navigation", false);
+  await clickButton("Show navigation", true);
+  await expectNarrowNavigation("Hide navigation", true);
+  await press("Tab", "Tab", 9);
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Dashboard");
+  await press("Escape", "Escape", 27);
+  await expectNarrowNavigation("Show navigation", false);
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Show navigation");
+  await press("Tab", "Tab", 9);
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Choose inventory file");
+
+  await clickButton("Show navigation");
+  await inspect(selectLanguage, "zh");
+  await until(() => inspect(() => document.querySelector("#inventory-title").textContent === "本地 Skills 盘点"), "Chinese inventory");
+  await expectNarrowNavigation("收起导航", true);
+  await clickButton("收起导航", true);
+  await expectNarrowNavigation("展开导航", false);
+  await clickButton("展开导航", true);
+  await inspect(selectLanguage, "en");
+  await expectNarrowNavigation("Hide navigation", true);
+  await clickButton("Hide navigation");
+
   await inspect(() => {
     document.querySelectorAll("#inventory-evidence details").forEach((detail) => { detail.open = true; });
     document.querySelector("#inventory-evidence").scrollIntoView();
   });
-  await until(() => inspect(() => !!document.querySelector("#inventory-evidence details button")), "synthetic evidence");
+  await until(() => inspect(() => [...document.querySelectorAll("#inventory-evidence details")].every(
+    (detail) => detail.querySelector("button"))), "synthetic evidence");
   await noHorizontalOverflow();
+  await expectWrappedInventoryValues(longPath, example.installations[0].skillMdSha256);
+  // Observe the clipboard API boundary without changing the host clipboard.
+  await inspect(() => {
+    window.m1QA.copied = [];
+    window.m1QA.rejectCopy = false;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          if (window.m1QA.rejectCopy) throw new DOMException("Fixture denied clipboard access", "NotAllowedError");
+          window.m1QA.copied.push(text);
+        },
+      },
+    });
+  });
+  await clickButton("Copy location", true);
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === "Copied"), "copy success feedback");
+  assert.deepEqual(await inspect(() => window.m1QA.copied), [
+    `group/release-notes/SKILL.md\t${example.roots[0].id}\nrelease-notes/SKILL.md\t${example.roots[1].id}`,
+  ], "copies all locations for one installation");
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === ""), "copy feedback clears");
+
+  await clickButton("Show navigation");
+  await inspect(selectLanguage, "zh");
+  await clickButton("收起导航");
+  await inspect(() => {
+    window.m1QA.rejectCopy = true;
+    const buttons = [...document.querySelectorAll("#inventory-evidence details:last-of-type button")];
+    buttons.filter((button) => button.textContent.trim() === "复制定位信息").at(-1).focus();
+  });
+  await press("Enter", "Enter", 13);
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === "复制失败，请重试。"), "copy failure feedback");
+  assert.equal(await inspect(() => window.m1QA.copied.length), 1);
+  await inspect(() => { window.m1QA.rejectCopy = false; });
+  await press("Enter", "Enter", 13);
+  await until(() => inspect(() => document.activeElement.closest("li")?.querySelector('[role="status"]')?.textContent === "已复制"), "copy retry feedback");
+  assert.equal(await inspect(() => window.m1QA.copied.at(-1)), `${longPath}\t${example.roots[1].id}`);
+  await noHorizontalOverflow();
+  await inspect(() => { delete navigator.clipboard; });
+  await clickButton("展开导航");
+  await inspect(selectLanguage, "en");
+  await clickButton("Hide navigation");
   await screenshot("synthetic-narrow");
-  await viewport(1440, 1000);
   await clear();
+  await clickButton("Show navigation", true);
+  await press("Tab", "Tab", 9);
+  await press("Enter", "Enter", 13);
+  await until(() => inspect(() => location.hash === "#/"), "mobile dashboard navigation");
+  assert.equal(await inspect(() => document.activeElement.textContent.trim()), "Show navigation");
+  await openInventoryFromDashboard();
+  await expectNarrowNavigation("Show navigation", false);
+  await viewport(1440, 1000);
 
   if (options.synthetic) {
-    console.log(JSON.stringify({ edge: browser.product, synthetic: "pass" }));
+    console.log(JSON.stringify({ edge: browser.product, synthetic: "pass", responsiveNavigation: "pass", copyLocation: "pass" }));
   } else {
     const requestStart = events.length;
     await inspect(() => { window.m1QA.writes.length = 0; });
@@ -401,26 +537,23 @@ try {
     await choose("Choose inventory file", manifestPath);
     await expectCounts([200, 198, 8]);
     await inspect(() => { location.hash = "#/"; });
-    await until(async () => (await inspect(allLinks)).includes("#/inventory"), "dashboard inventory entry");
-    await inspect(() => document.querySelector('a[href="#/inventory"]').click());
-    await until(() => inspect(() => document.querySelector("#inventory-title")?.textContent), "inventory re-entry");
+    await openInventoryFromDashboard();
     assert.deepEqual(await inspect(summaryCounts), []);
     await choose("Choose inventory file", manifestPath);
     await expectCounts([200, 198, 8]);
     if (!options.translation) {
-      const language = (value) => {
-        const select = document.querySelector("aside select");
-        select.value = value;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      };
       await viewport(390, 844);
-      await inspect(language, "zh");
+      await clickButton("Show navigation", true);
+      await inspect(selectLanguage, "zh");
       await until(() => inspect(() => document.querySelector("#inventory-title").textContent === "本地 Skills 盘点"), "Chinese inventory");
       assert.deepEqual(await inspect(() => [...document.querySelectorAll("#inventory-summary dt")].map(({ textContent }) => textContent)),
         ["安装位置数", "不同文件内容数", "扫描来源数"]);
+      await clickButton("收起导航", true);
       await noHorizontalOverflow();
       await screenshot("inventory-chinese-narrow");
-      await inspect(language, "en");
+      await clickButton("展开导航", true);
+      await inspect(selectLanguage, "en");
+      await clickButton("Hide navigation", true);
       await viewport(1440, 1000);
     }
     await send("Page.reload");
@@ -441,24 +574,150 @@ try {
       location.hash = "#/";
     });
     await until(() => inspect(() => document.body.innerText.includes("Load local Skill folder")), "manual directory control");
-    await choose("Load local Skill folder", join(repo, "qa", "fixtures", "local-skill-folder"));
-    await until(() => inspect(() => document.body.innerText.includes("Loaded 5 skills from your folder")), "manual folder result");
+    const localRequestStart = events.length;
+    const localFolder = join(scratch.directory, "local-skill-folder");
+    cpSync(join(repo, "qa", "fixtures", "local-skill-folder"), localFolder, { recursive: true });
+    const expectFolderSummary = (summary) => until(() => inspect((expected) => (
+      [...document.querySelectorAll('[role="status"]')].some((status) => status.textContent === expected)
+    ), summary), summary);
+    const expectFolderFailures = (summary, reasons) => until(() => inspect((expected, rows) => {
+      const details = [...document.querySelectorAll("details")].find((item) => item.querySelector("summary")?.textContent === expected);
+      return details?.open && rows.every((text) => [...details.querySelectorAll("li")].some((row) => row.textContent === text));
+    }, summary, reasons), summary);
+    await choose("Load local Skill folder", localFolder);
+    await expectFolderSummary("New: 5 · Unchanged (skipped): 0 · Updated: 0");
+    await expectFolderFailures("Could not read or parse: 1", [
+      "local-skill-folder/invalid/SKILL.md · Missing the opening --- metadata delimiter",
+    ]);
+
+    const changedFile = join(localFolder, "shared", "SKILL.md");
+    writeFileSync(changedFile, readFileSync(changedFile, "utf8")
+      .replace("name: Shared Name Skill", "name: Revised Shared Skill")
+      .replace("LOCAL_SHARED_A_README_5510", "QA_UPDATED_README"));
+    const addedFolder = join(localFolder, "new-skill");
+    mkdirSync(addedFolder);
+    writeFileSync(join(addedFolder, "SKILL.md"), "---\nname: Newly Imported Skill\n---\n# Added in the second pass\n");
+    await inspect(() => {
+      const readBuffer = File.prototype.arrayBuffer;
+      window.m1QA.folderReadFailures = 0;
+      File.prototype.arrayBuffer = function () {
+        if (this.webkitRelativePath.endsWith("/api-review/SKILL.md")) {
+          window.m1QA.folderReadFailures++;
+          return Promise.reject(new DOMException("Fixture file unavailable", "NotReadableError"));
+        }
+        return readBuffer.call(this);
+      };
+    });
+    await choose("Load local Skill folder", localFolder);
+    await expectFolderSummary("New: 1 · Unchanged (skipped): 3 · Updated: 1");
+    await expectFolderFailures("Could not read or parse: 2", [
+      "local-skill-folder/api-review/SKILL.md · Could not read the file",
+      "local-skill-folder/invalid/SKILL.md · Missing the opening --- metadata delimiter",
+    ]);
+    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 1);
+
+    await inspect(() => { location.hash = "#/skills"; });
+    await search('input[placeholder^="Search skills"]', "");
+    await until(() => inspect(() => document.body.innerText.includes("Total 6 skills")), "folder keeps previously readable skills without duplicates");
+    await inspect(() => [...document.querySelectorAll("h3")].find((el) => el.textContent === "Revised Shared Skill").click());
+    await until(() => inspect(() => document.body.innerText.includes("QA_UPDATED_README")), "updated folder skill markdown");
+    await inspect(() => { location.hash = "#/"; });
+
+    await inspect(selectLanguage, "zh");
+    await until(() => inspect(() => document.body.innerText.includes("加载本地 Skill 目录")), "Chinese folder control");
+    await choose("加载本地 Skill 目录", localFolder);
+    await expectFolderSummary("新增导入 0 · 内容未变跳过 5 · 已更新覆盖 0");
+    await expectFolderFailures("已跳过 2 个无法读取或解析的条目", [
+      "local-skill-folder/api-review/SKILL.md · 无法读取文件",
+      "local-skill-folder/invalid/SKILL.md · 缺少元数据的起始分隔符 ---",
+    ]);
+    assert.equal(await inspect(() => window.m1QA.folderReadFailures), 2);
+
+    await inspect(selectLanguage, "en");
+    await until(() => inspect(() => document.body.innerText.includes("Load local Skill folder")), "English folder control");
+    await inspect(() => {
+      Object.defineProperty(window, "showDirectoryPicker", {
+        configurable: true,
+        value: () => Promise.reject(new DOMException("Cancelled", "AbortError")),
+      });
+    });
+    await clickButton("Load local Skill folder", true);
+    await until(() => inspect(() => {
+      const text = document.body.innerText;
+      const load = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Load local Skill folder");
+      return load && !load.disabled && !text.includes("Unchanged (skipped):")
+        && !text.includes("Failed to read:") && text.includes("Back to sample catalog");
+    }), "cancel returns to the loaded folder without an error");
+    await inspect(() => { location.hash = "#/skills"; });
+    await search('input[placeholder^="Search skills"]', "");
+    await until(() => inspect(() => document.body.innerText.includes("Total 6 skills")), "cancel preserves the six imported skills");
+    await inspect(() => { location.hash = "#/"; });
+    await openInventoryFromDashboard();
+    await choose("Choose inventory file", join(repo, "qa", "m2", "inventory-v1.json"));
+    await expectCounts([7, 6, 2]);
+    const contract = '[data-workflow-step="contract"]';
+    const schema = `${contract} [data-workflow-requirement="schema-validation"]`;
+    async function activateReviewControl(selector, key = "Enter", virtualKey = 13) {
+      await until(() => inspect((address) => {
+        const element = document.querySelector(address);
+        if (!element?.getClientRects().length || element.disabled) return false;
+        element.focus();
+        return document.activeElement === element;
+      }, selector), "visible review control");
+      await press(key, key, virtualKey);
+    }
+    await activateReviewControl("[data-workflow-select]", "End", 35);
+    await activateReviewControl(`${contract} > summary`);
+    await activateReviewControl(`${schema} [data-workflow-candidate] > summary`);
+    await activateReviewControl(`${schema} [data-workflow-candidate][open] [data-workflow-action="confirm-candidate"]`);
+    await until(() => inspect((selector) => document.querySelector(selector)?.dataset.workflowStatus === "confirmed_covered", schema),
+      "confirmed workflow decision before leaving inventory");
+    await activateReviewControl('aside a[href="#/skills"]');
+    await until(() => inspect(() => document.body.innerText.includes("Total 6 skills")), "Catalog retains the six imported skills after workflow review");
+    await until(() => inspect(() => [...document.querySelectorAll("h3")].some((heading) => heading.textContent === "Revised Shared Skill")),
+      "Catalog retains the updated Skill after workflow review");
+    await activateReviewControl('aside a[href="#/"]');
+    await openInventoryFromDashboard();
+    await expectCounts([]);
+    assert.ok(await inspect(() => !document.querySelector("[data-workflow-select]")), "V1 workflow session is cleared on re-entry");
+    await activateReviewControl('aside a[href="#/"]');
+    await until(() => inspect(() => document.body.innerText.includes("Back to sample catalog")), "local catalog controls");
     await clickButton("Back to sample catalog", true);
     await inspect(() => { location.hash = "#/skills"; });
     await search('input[placeholder^="Search skills"]', "");
     await until(() => inspect(() => document.body.innerText.includes("Total 8 skills")), "restored public catalog");
+    assert.equal(events.slice(localRequestStart).some(({ method, params }) => (
+      method === "Network.requestWillBeSent" && params.request.url.includes("/catalog/skills/_local_")
+    )), false, "local Skill detail stays off the network");
+    console.log(JSON.stringify({
+      partialFolderImport: {
+        addedUnchangedUpdated: "pass",
+        bilingualFailureDetails: "pass",
+        cancelPreservesSix: "pass",
+        inventoryRoundTrip: "pass",
+        restoreEightSamples: "pass",
+      },
+    }));
     console.log(JSON.stringify({ inventory: "pass", networkRequests: requests.length, storageOperations: 0, legacy: "pass" }));
   }
-  await send("Browser.close").catch(() => undefined);
 } catch (error) {
   console.error(browserLog.split(/\r?\n/u).filter(Boolean).slice(0, 4).join("\n"));
-  throw error;
+  console.error(error);
+  process.exitCode = 1;
 } finally {
-  socket?.close();
-  if (edge && edge.exitCode === null) {
-    edge.kill();
-    await until(() => edge.exitCode !== null || edge.signalCode !== null, "Edge shutdown", 3_000).catch(() => undefined);
+  try {
+    if (socket?.readyState === WebSocket.OPEN) await closeBrowser?.().catch(() => undefined);
+    socket?.close();
+    if (edge?.pid) {
+      const edgeExited = () => edge.exitCode !== null || edge.signalCode !== null;
+      // Browser.close can acknowledge the command before Windows releases the profile.
+      await until(edgeExited, "Edge shutdown", 3_000).catch(() => {
+        if (!edgeExited()) edge.kill();
+      });
+      await until(edgeExited, "Edge termination", 3_000);
+    }
+  } finally {
+    await server?.close();
   }
-  await server?.close();
-  removeFixture(scratch);
+  await removeFixture(scratch, { maxRetries: 8, retryDelay: 250 });
 }

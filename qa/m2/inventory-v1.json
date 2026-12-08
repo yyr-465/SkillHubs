@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-17T04:00:00.000Z",
+  "roots": [
+    { "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "kind": "shared", "scope": "user", "status": "scanned" },
+    { "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "kind": "custom", "scope": "custom", "status": "partial" }
+  ],
+  "installations": [
+    {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "skillMdSha256": "aaaaaaaa11111111aaaaaaaa11111111aaaaaaaa11111111aaaaaaaa11111111",
+      "name": "Schema Validation",
+      "description": "Check a manifest against its schema and source references.",
+      "locations": [
+        { "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relativePath": "examples/manifest-review/SKILL.md" },
+        { "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "relativePath": "manifest-review/SKILL.md" }
+      ]
+    },
+    {
+      "id": "2222222222222222222222222222222222222222222222222222222222222222",
+      "skillMdSha256": "aaaaaaaa11111111aaaaaaaa11111111aaaaaaaa11111111aaaaaaaa11111111",
+      "name": "Schema Validation",
+      "description": "Check a manifest against its schema and source references.",
+      "locations": [
+        { "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relativePath": "examples/manifest-review-copy/SKILL.md" }
+      ]
+    },
+    {
+      "id": "3333333333333333333333333333333333333333333333333333333333333333",
+      "skillMdSha256": "aaaaaaaa33333333aaaaaaaa33333333aaaaaaaa33333333aaaaaaaa33333333",
+      "name": "Schema Validation",
+      "description": "Review spreadsheet column types. Generates schema validations.",
+      "locations": [
+        { "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relativePath": "examples/sheet-review/SKILL.md" }
+      ]
+    },
+    {
+      "id": "4444444444444444444444444444444444444444444444444444444444444444",
+      "skillMdSha256": "aaaaaaaa44444444aaaaaaaa44444444aaaaaaaa44444444aaaaaaaa44444444",
+      "name": "Local Inventory Toolkit",
+      "description": "Implement read-only filesystem scanning and local file import.\nProvides evidence navigation.",
+      "compatibility": "Requires a browser with the File API.",
+      "locations": [
+        { "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "relativePath": "inventory-toolkit/SKILL.md" }
+      ]
+    },
+    {
+      "id": "5555555555555555555555555555555555555555555555555555555555555555",
+      "skillMdSha256": "aaaaaaaa55555555aaaaaaaa55555555aaaaaaaa55555555aaaaaaaa55555555",
+      "name": "Web Checks",
+      "description": "Run ＢＲＯＷＳＥＲ end-to-end testing for local previews and published pages.",
+      "compatibility": "Requires GitHub Pages release verification before browser tests.",
+      "locations": [
+        { "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relativePath": "examples/web-checks/SKILL.md" }
+      ]
+    },
+    {
+      "id": "6666666666666666666666666666666666666666666666666666666666666666",
+      "skillMdSha256": "aaaaaaaa66666666aaaaaaaa66666666aaaaaaaa66666666aaaaaaaa66666666",
+      "name": "Project Assistant",
+      "description": "Helps with project work, documentation and testing.",
+      "locations": [
+        { "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relativePath": "examples/project-assistant/SKILL.md" }
+      ]
+    },
+    {
+      "id": "7777777777777777777777777777777777777777777777777777777777777777",
+      "skillMdSha256": "aaaaaaaa77777777aaaaaaaa77777777aaaaaaaa77777777aaaaaaaa77777777",
+      "name": "Requirements Specification",
+      "description": "Define acceptance criteria before implementation.",
+      "locations": [
+        { "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "relativePath": "examples/requirements/SKILL.md" }
+      ]
+    }
+  ],
+  "diagnostics": [
+    { "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "code": "directory_unreadable", "relativePath": "unreadable-example" }
+  ],
+  "omittedDiagnostics": 0
+}

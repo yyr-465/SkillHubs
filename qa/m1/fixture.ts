@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync, type RmOptions } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,11 +98,14 @@ export function createFixture() {
   return { parent, directory, sources, profile, project, shared, extra, scanArgs, files };
 }
 
-export function removeFixture({ directory, parent }: ReturnType<typeof createFixture>) {
+export async function removeFixture(
+  { directory, parent }: ReturnType<typeof createFixture>,
+  retries: Pick<RmOptions, "maxRetries" | "retryDelay"> = { maxRetries: 3 },
+) {
   const resolved = realpathSync(directory);
   const child = relative(parent, resolved);
   if (child.startsWith(scratchPrefix) && !child.includes(sep)) {
-    rmSync(resolved, { recursive: true, force: true, maxRetries: 3 });
+    await rm(resolved, { recursive: true, force: true, ...retries });
   }
 }
 

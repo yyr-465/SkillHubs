@@ -1,0 +1,459 @@
+{
+  "input": {
+    "manifestFile": "inventory-v1.json",
+    "workflowFile": "workflow.json",
+    "includedOptionalStepIds": []
+  },
+  "reviewActions": [
+    {
+      "stepId": "specify",
+      "requirementId": "requirements-specification",
+      "review": {
+        "status": "confirmed_covered",
+        "basis": "candidate",
+        "installationId": "7777777777777777777777777777777777777777777777777777777777777777"
+      }
+    },
+    {
+      "stepId": "contract",
+      "requirementId": "schema-validation",
+      "review": {
+        "status": "confirmed_covered",
+        "basis": "candidate",
+        "installationId": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    },
+    {
+      "stepId": "scan",
+      "requirementId": "filesystem-scanning",
+      "review": {
+        "status": "confirmed_covered",
+        "basis": "candidate",
+        "installationId": "4444444444444444444444444444444444444444444444444444444444444444"
+      }
+    },
+    {
+      "stepId": "import-review",
+      "requirementId": "local-import",
+      "review": {
+        "status": "confirmed_covered",
+        "basis": "candidate",
+        "installationId": "4444444444444444444444444444444444444444444444444444444444444444"
+      }
+    },
+    {
+      "stepId": "verify",
+      "requirementId": "browser-e2e",
+      "review": {
+        "status": "confirmed_covered",
+        "basis": "candidate",
+        "installationId": "5555555555555555555555555555555555555555555555555555555555555555"
+      }
+    },
+    {
+      "stepId": "verify",
+      "requirementId": "user-acceptance",
+      "review": {
+        "status": "confirmed_covered",
+        "basis": "manual"
+      }
+    },
+    {
+      "stepId": "release",
+      "requirementId": "pages-release-verification",
+      "review": {
+        "status": "confirmed_gap",
+        "goalRelevant": true,
+        "availabilityChecked": true
+      }
+    }
+  ],
+  "result": {
+    "workflowId": "deliver-local-inventory",
+    "inventoryGeneratedAt": "2026-11-17T04:00:00.000Z",
+    "scope": {
+      "checkedInstallations": 7,
+      "hasScanLimitations": true,
+      "roots": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "kind": "shared",
+          "scope": "user",
+          "status": "scanned"
+        },
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "kind": "custom",
+          "scope": "custom",
+          "status": "partial"
+        }
+      ],
+      "diagnostics": [
+        {
+          "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "code": "directory_unreadable",
+          "relativePath": "unreadable-example"
+        }
+      ],
+      "omittedDiagnostics": 0
+    },
+    "steps": [
+      {
+        "stepId": "specify",
+        "included": true,
+        "requirements": [
+          {
+            "requirementId": "requirements-specification",
+            "candidates": [
+              {
+                "installationId": "7777777777777777777777777777777777777777777777777777777777777777",
+                "evidence": [
+                  {
+                    "field": "name",
+                    "text": "Requirements Specification",
+                    "matchedPhrases": [
+                      "requirements specification"
+                    ]
+                  },
+                  {
+                    "field": "description",
+                    "text": "Define acceptance criteria before implementation.",
+                    "matchedPhrases": [
+                      "acceptance criteria"
+                    ]
+                  }
+                ],
+                "locations": [
+                  {
+                    "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "relativePath": "examples/requirements/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "confirmed_covered",
+              "basis": "candidate",
+              "installationId": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          }
+        ]
+      },
+      {
+        "stepId": "contract",
+        "included": true,
+        "requirements": [
+          {
+            "requirementId": "schema-validation",
+            "candidates": [
+              {
+                "installationId": "1111111111111111111111111111111111111111111111111111111111111111",
+                "evidence": [
+                  {
+                    "field": "name",
+                    "text": "Schema Validation",
+                    "matchedPhrases": [
+                      "schema validation"
+                    ]
+                  }
+                ],
+                "locations": [
+                  {
+                    "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "relativePath": "examples/manifest-review/SKILL.md"
+                  },
+                  {
+                    "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "relativePath": "manifest-review/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": [
+                  "2222222222222222222222222222222222222222222222222222222222222222"
+                ]
+              },
+              {
+                "installationId": "2222222222222222222222222222222222222222222222222222222222222222",
+                "evidence": [
+                  {
+                    "field": "name",
+                    "text": "Schema Validation",
+                    "matchedPhrases": [
+                      "schema validation"
+                    ]
+                  }
+                ],
+                "locations": [
+                  {
+                    "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "relativePath": "examples/manifest-review-copy/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": [
+                  "1111111111111111111111111111111111111111111111111111111111111111"
+                ]
+              },
+              {
+                "installationId": "3333333333333333333333333333333333333333333333333333333333333333",
+                "evidence": [
+                  {
+                    "field": "name",
+                    "text": "Schema Validation",
+                    "matchedPhrases": [
+                      "schema validation"
+                    ]
+                  }
+                ],
+                "locations": [
+                  {
+                    "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "relativePath": "examples/sheet-review/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "confirmed_covered",
+              "basis": "candidate",
+              "installationId": "1111111111111111111111111111111111111111111111111111111111111111"
+            }
+          }
+        ]
+      },
+      {
+        "stepId": "scan",
+        "included": true,
+        "requirements": [
+          {
+            "requirementId": "filesystem-scanning",
+            "candidates": [
+              {
+                "installationId": "4444444444444444444444444444444444444444444444444444444444444444",
+                "evidence": [
+                  {
+                    "field": "description",
+                    "text": "Implement read-only filesystem scanning and local file import.\nProvides evidence navigation.",
+                    "matchedPhrases": [
+                      "read-only filesystem scanning"
+                    ]
+                  }
+                ],
+                "declaredCompatibility": "Requires a browser with the File API.",
+                "locations": [
+                  {
+                    "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "relativePath": "inventory-toolkit/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "confirmed_covered",
+              "basis": "candidate",
+              "installationId": "4444444444444444444444444444444444444444444444444444444444444444"
+            }
+          }
+        ]
+      },
+      {
+        "stepId": "import-review",
+        "included": true,
+        "requirements": [
+          {
+            "requirementId": "local-import",
+            "candidates": [
+              {
+                "installationId": "4444444444444444444444444444444444444444444444444444444444444444",
+                "evidence": [
+                  {
+                    "field": "description",
+                    "text": "Implement read-only filesystem scanning and local file import.\nProvides evidence navigation.",
+                    "matchedPhrases": [
+                      "local file import"
+                    ]
+                  }
+                ],
+                "declaredCompatibility": "Requires a browser with the File API.",
+                "locations": [
+                  {
+                    "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "relativePath": "inventory-toolkit/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "confirmed_covered",
+              "basis": "candidate",
+              "installationId": "4444444444444444444444444444444444444444444444444444444444444444"
+            }
+          },
+          {
+            "requirementId": "evidence-navigation",
+            "candidates": [
+              {
+                "installationId": "4444444444444444444444444444444444444444444444444444444444444444",
+                "evidence": [
+                  {
+                    "field": "description",
+                    "text": "Implement read-only filesystem scanning and local file import.\nProvides evidence navigation.",
+                    "matchedPhrases": [
+                      "evidence navigation"
+                    ]
+                  }
+                ],
+                "declaredCompatibility": "Requires a browser with the File API.",
+                "locations": [
+                  {
+                    "rootId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "relativePath": "inventory-toolkit/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "pending"
+            }
+          }
+        ]
+      },
+      {
+        "stepId": "verify",
+        "included": true,
+        "requirements": [
+          {
+            "requirementId": "fixture-design",
+            "candidates": [],
+            "review": {
+              "status": "pending"
+            }
+          },
+          {
+            "requirementId": "browser-e2e",
+            "candidates": [
+              {
+                "installationId": "5555555555555555555555555555555555555555555555555555555555555555",
+                "evidence": [
+                  {
+                    "field": "description",
+                    "text": "Run ＢＲＯＷＳＥＲ end-to-end testing for local previews and published pages.",
+                    "matchedPhrases": [
+                      "browser end-to-end testing"
+                    ]
+                  }
+                ],
+                "declaredCompatibility": "Requires GitHub Pages release verification before browser tests.",
+                "locations": [
+                  {
+                    "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "relativePath": "examples/web-checks/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "confirmed_covered",
+              "basis": "candidate",
+              "installationId": "5555555555555555555555555555555555555555555555555555555555555555"
+            }
+          },
+          {
+            "requirementId": "user-acceptance",
+            "candidates": [],
+            "review": {
+              "status": "confirmed_covered",
+              "basis": "manual"
+            }
+          },
+          {
+            "requirementId": "translation-regression",
+            "candidates": [],
+            "review": {
+              "status": "pending"
+            }
+          }
+        ]
+      },
+      {
+        "stepId": "release",
+        "included": true,
+        "requirements": [
+          {
+            "requirementId": "pages-release-verification",
+            "candidates": [
+              {
+                "installationId": "5555555555555555555555555555555555555555555555555555555555555555",
+                "evidence": [
+                  {
+                    "field": "compatibility",
+                    "text": "Requires GitHub Pages release verification before browser tests.",
+                    "matchedPhrases": [
+                      "pages release verification"
+                    ]
+                  }
+                ],
+                "declaredCompatibility": "Requires GitHub Pages release verification before browser tests.",
+                "locations": [
+                  {
+                    "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "relativePath": "examples/web-checks/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "confirmed_gap",
+              "goalRelevant": true,
+              "availabilityChecked": true
+            }
+          },
+          {
+            "requirementId": "browser-e2e",
+            "candidates": [
+              {
+                "installationId": "5555555555555555555555555555555555555555555555555555555555555555",
+                "evidence": [
+                  {
+                    "field": "description",
+                    "text": "Run ＢＲＯＷＳＥＲ end-to-end testing for local previews and published pages.",
+                    "matchedPhrases": [
+                      "browser end-to-end testing"
+                    ]
+                  }
+                ],
+                "declaredCompatibility": "Requires GitHub Pages release verification before browser tests.",
+                "locations": [
+                  {
+                    "rootId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "relativePath": "examples/web-checks/SKILL.md"
+                  }
+                ],
+                "sameFileInstallationIds": []
+              }
+            ],
+            "review": {
+              "status": "pending"
+            }
+          }
+        ]
+      },
+      {
+        "stepId": "legacy-picker",
+        "included": false,
+        "requirements": []
+      }
+    ],
+    "confirmedGaps": [
+      {
+        "stepId": "release",
+        "requirementId": "pages-release-verification"
+      }
+    ]
+  }
+}
